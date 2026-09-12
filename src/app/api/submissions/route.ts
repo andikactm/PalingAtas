@@ -80,7 +80,7 @@ export async function POST(request: Request) {
       throw error;
     }
     if (result.reused) await db.storage.from("brand-logos").remove([logoPath]);
-    return Response.json(await openCheckout(result));
+    return Response.json(await openCheckout(result, request));
   } catch (error) {
     return guestError(error);
   }

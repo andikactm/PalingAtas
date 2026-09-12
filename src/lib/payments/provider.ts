@@ -13,6 +13,7 @@ interface Provider {
     order: string,
     amount: number,
     reference?: string,
+    origin?: string,
   ): Promise<{ url: string }>;
   verifyWebhook(body: unknown): Promise<VerifiedPayment>;
   getPaymentStatus(order: string): Promise<VerifiedPayment>;
@@ -62,13 +63,13 @@ function verified(value: {
   };
 }
 const real: Provider = {
-  async createPayment(order, amount, reference) {
+  async createPayment(order, amount, reference, origin = appUrl()) {
     const result = await snap().createTransaction({
       transaction_details: { order_id: order, gross_amount: amount },
       callbacks: {
         finish: reference
-          ? `${appUrl()}/payment/${reference}`
-          : `${appUrl()}/dashboard/payments`,
+          ? `${origin}/payment/${reference}`
+          : `${origin}/dashboard/payments`,
       },
     });
     return { url: result.redirect_url };

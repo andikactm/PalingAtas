@@ -65,6 +65,16 @@ is used on Vercel. On other deployments set `TRUST_PROXY=true` only behind a
 proxy that replaces incoming X-Forwarded-For. Without that configuration the
 server uses a conservative shared rate-limit bucket.
 
+On Vercel, the Origin must exactly match the HTTPS host routed by Vercel
+(`X-Forwarded-Host`, or `Host` if absent). This allows the project's assigned
+domain or preview alias without requiring it to equal `NEXT_PUBLIC_APP_URL`.
+The forwarded host is trusted only when the server runs on Vercel; other hosts
+still use the configured app origin. Missing, foreign and opaque Origins are
+rejected. Guest Snap creation and retry use this same validated origin for the
+per-payment finish URL, never a redirect URL supplied in form data.
+Keep `NEXT_PUBLIC_APP_URL` configured for canonical metadata and background
+notification/claim links, which have no incoming request origin.
+
 An optional Turnstile verification hook accepts `bot_token`. The default flow
 loads no CAPTCHA script. Enabling `TURNSTILE_SECRET_KEY` also requires wiring a
 widget to supply that token; leave it empty until needed.

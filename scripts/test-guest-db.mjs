@@ -276,4 +276,39 @@ export async function testGuestDatabase(q, admin, other, category) {
   console.log(
     "PASS no public contacts, claim tokens, payment records, or financial mutation privileges",
   );
+  await q(`do $$ begin
+    set local role anon;
+    begin
+      insert into public.brands(name) values('Forbidden anonymous insert');
+      raise exception 'ANON_INSERT_ALLOWED';
+    exception when insufficient_privilege then null; end;
+    begin
+      update public.brands set total_spend=999999;
+      raise exception 'ANON_SPEND_ALLOWED';
+    exception when insufficient_privilege then null; end;
+    begin
+      update public.brands set verification_status='verified';
+      raise exception 'ANON_VERIFICATION_ALLOWED';
+    exception when insufficient_privilege then null; end;
+    begin
+      update public.brands set name='Unauthorized profile edit';
+      raise exception 'ANON_EDIT_ALLOWED';
+    exception when insufficient_privilege then null; end;
+    begin
+      update public.payments set status='paid';
+      raise exception 'ANON_SETTLEMENT_ALLOWED';
+    exception when insufficient_privilege then null; end;
+    begin
+      update public.profiles set role='admin';
+      raise exception 'ANON_ADMIN_ALLOWED';
+    exception when insufficient_privilege then null; end;
+    begin
+      insert into public.brand_members(brand_id,user_id,role) values(null,null,'owner');
+      raise exception 'ANON_OWNERSHIP_ALLOWED';
+    exception when insufficient_privilege then null; end;
+    reset role;
+  end $$`);
+  console.log(
+    "PASS actual anonymous insert, spend, paid status, verification, ownership, admin and profile mutations denied",
+  );
 }

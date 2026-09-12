@@ -1,11 +1,17 @@
 import "server-only";
 import { service } from "../supabase";
 import { isMock, provider } from "./provider";
-export async function openCheckout(result: {
-  reference: string;
-  order: string;
-  reused: boolean;
-}) {
+import { assertOrigin } from "../http";
+export async function openCheckout(
+  result: {
+    reference: string;
+    order: string;
+    reused: boolean;
+  },
+  request: Request,
+) {
+  // Reuse the validated destination for redirects; never accept a client URL.
+  const origin = assertOrigin(request);
   const db = service();
   if (result.reused)
     return { url: `/payment/${result.reference}`, reference: result.reference };
@@ -20,6 +26,7 @@ export async function openCheckout(result: {
       result.order,
       p.amount,
       result.reference,
+      origin,
     );
     const { error: saveError } = await db
       .from("payments")

@@ -1,5 +1,39 @@
 # Verification record
 
+## Deployed guest Origin rejection — 2026-09-13
+
+Reproduced HTTP 403 with `Akses ditolak.` on both `/api/guest/session` and
+`/api/submissions` using the deployed site's own Origin, before creating any
+brand/payment. The session endpoint can produce this error only from
+`assertOrigin`: it compared the browser Origin exclusively with the configured
+canonical app URL. That comparison failed for the deployed domain; it ran before
+cookies, rate-limit RPCs, brand inserts, or Midtrans. This was not an Auth gate or
+an anonymous database write. No deployed environment values were inspected or
+exposed.
+
+The fix compares Origin to Vercel's routed HTTPS host only on Vercel, retaining
+the explicit configured-origin check elsewhere. Guest first checkout, top-up and
+retry pass that validated origin to Snap's per-payment finish URL. No client
+redirect field is accepted. Auth, service-key handling, database migrations,
+RLS, financial settlement and anti-abuse limits are unchanged.
+
+- 104 unit/API tests passed. The new integration-style test keeps the real
+  guest/session/Origin guards and checkout orchestration, mocks only external
+  clients/logo upload, and verifies an unauthenticated first payment reaches
+  Midtrans's SDK with the correct finish URL despite a stale canonical URL.
+  It verifies modern server-key selection, rejects hostile fields, and never
+  creates an Auth client. Other new tests cover foreign/missing/opaque Origins,
+  malformed forwarded hosts and spoofed headers outside Vercel.
+- All six migrations and the full PostgreSQL integration suite passed in a fresh
+  local test database. Actual `anon` statements could not insert a brand, change
+  spend/payment status/verification, edit a profile, become owner or become admin.
+- Lint, typecheck and production build passed. Build used process-only Midtrans
+  mode; local payment configuration remains mock. The initial sandbox build
+  could not fetch Google Fonts; the build passed with network access.
+
+Vercel documents [routed request headers](https://vercel.com/docs/headers/request-headers)
+and [overwriting of client-supplied X-Forwarded-Host](https://vercel.com/changelog/protection-against-react-router-vulnerability-cve-2025-31137).
+
 ## Guest-first checkout — 2026-09-12
 
 This section supersedes earlier auth-first checkout acceptance below.
