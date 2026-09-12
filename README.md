@@ -141,7 +141,7 @@ Reconciliation of the all-time cache: sum original successful payments (`paid` *
 
 ## Resend and notifications
 
-Verify a sending domain, set `RESEND_API_KEY`, `EMAIL_FROM`, and `CRON_SECRET`. `/api/cron/notifications` requires `Authorization: Bearer <CRON_SECRET>`. `vercel.json` requests a ten-minute cron; use a deployment plan/scheduler supporting that frequency, or invoke the authenticated endpoint from your own scheduler. Do not expose it without its token.
+Verify a sending domain, set `RESEND_API_KEY`, `EMAIL_FROM`, and `CRON_SECRET`. `/api/cron/notifications` requires `Authorization: Bearer <CRON_SECRET>`. `vercel.json` schedules it once daily (`0 0 * * *`, 00:00 UTC / 07:00 WIB) for Hobby-compatible staging. Vercel Hobby invocation timing is approximate. Notifications wait for this daily worker run; payment settlement, activation, and ranking remain immediate and independent of email. Vercel runs cron jobs on the project's Production deployment, so the staging project should use sandbox credentials there. For faster delivery later, use a plan supporting more frequent cron or invoke the same authenticated endpoint from an external scheduler. Keep `CRON_SECRET` configured; the handler and outbox remain unchanged.
 
 Approval and lost Overall #1 / Category #1 / Overall Top 10 / Category Top 3 events enter an outbox with 30-minute event dedupe buckets. Worker claims use row locks/leases; Resend calls use outbox IDs as idempotency keys. Failed sends retry up to eight times. Development without a key logs only kind and brand UUID (not email or private contents). Production without Resend retains failed jobs for operator review; it does not claim delivery.
 
