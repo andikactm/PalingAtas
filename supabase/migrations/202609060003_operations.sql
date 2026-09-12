@@ -1,0 +1,14 @@
+create function public.business_metrics() returns jsonb language sql stable security definer set search_path=public as $$
+with paid as(select * from payments where status='paid'),per_brand as(select brand_id,count(*) n,sum(amount) total from paid group by brand_id),today as(select * from paid where paid_at >= (date_trunc('day',now() at time zone 'Asia/Jakarta') at time zone 'Asia/Jakarta'))
+select jsonb_build_object('gross',coalesce((select sum(amount) from paid),0),'today_gross',coalesce((select sum(amount) from today),0),'today_payments',(select count(*) from today),'paying_brands',(select count(*) from per_brand),'repeat_brands',(select count(*) from per_brand where n>1),'average_payment',coalesce((select round(avg(amount)) from paid),0),'average_brand_spend',coalesce((select round(avg(total)) from per_brand),0),'topups',(select count(*) from paid where purpose='topup'),'initials',(select count(*) from paid where purpose='initial'),'active_brands',(select count(*) from brands where status='active'),'pending_brands',(select count(*) from brands where status='submitted'),'new_brands',(select count(*) from brands where created_at >= (date_trunc('day',now() at time zone 'Asia/Jakarta') at time zone 'Asia/Jakarta')),'active_categories',(select count(*) from categories where is_active),'top_category',(select c.name from paid p join brands b on b.id=p.brand_id join categories c on c.id=b.category_id group by c.name order by sum(p.amount) desc limit 1));
+$$;
+create function public.claim_notifications() returns setof notification_outbox language sql security definer set search_path=public as $$
+update notification_outbox set locked_at=now(),attempts=attempts+1 where id in(select id from notification_outbox where sent_at is null and attempts<8 and (locked_at is null or locked_at<now()-interval '10 minutes') order by created_at for update skip locked limit 20) returning *;
+$$;
+create function public.update_category(p_admin uuid,p_id uuid,p_name text,p_description text,p_active boolean,p_order int) returns void language plpgsql security definer set search_path=public as $$ begin
+if not exists(select 1 from profiles where id=p_admin and role='admin') then raise exception 'FORBIDDEN'; end if;
+update categories set name=p_name,description=p_description,is_active=p_active,display_order=p_order where id=p_id;
+insert into admin_audit_logs(admin_user_id,action,entity_type,entity_id,reason) values(p_admin,'category_updated','category',p_id,'Category configuration updated');
+end $$;
+revoke execute on function public.business_metrics(),public.claim_notifications(),public.update_category(uuid,uuid,text,text,boolean,int) from public,anon,authenticated;
+grant execute on function public.business_metrics(),public.claim_notifications(),public.update_category(uuid,uuid,text,text,boolean,int) to service_role;

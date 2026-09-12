@@ -1,0 +1,219 @@
+import { test, expect } from "@playwright/test";
+import { createClient } from "@supabase/supabase-js";
+import sharp from "sharp";
+test("guest submission → pending → verified mock → mountain → guest top-up", async ({
+  page,
+  context,
+  browser,
+}) => {
+  test.setTimeout(120000);
+  test.skip(
+    process.env.E2E_CONNECTED !== "true" &&
+      process.env.E2E_GUEST_CLOUD !== "true",
+    "Requires explicitly selected development Supabase.",
+  );
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
+  if (
+    process.env.E2E_GUEST_CLOUD !== "true" &&
+    !["localhost", "127.0.0.1"].includes(new URL(url).hostname)
+  )
+    throw new Error(
+      "Local test refuses remote Supabase without E2E_GUEST_CLOUD opt-in.",
+    );
+  const db = createClient(url, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
+    auth: { persistSession: false },
+  });
+  const suffix = Date.now(),
+    name = `Demo Guest ${suffix}`,
+    email = `guest-${suffix}@example.test`;
+  let brandId: string | undefined;
+  const origin = "http://localhost:3317";
+  try {
+    await page.goto("/submit");
+    await expect(page).toHaveURL(/\/submit$/);
+    await page.getByLabel("Nama brand", { exact: true }).fill(name);
+    await page
+      .getByLabel("Website", { exact: true })
+      .fill(`https://guest-${suffix}.example.com`);
+    await page
+      .getByLabel("Tagline", { exact: true })
+      .fill("Brand fiktif uji checkout tamu");
+    await page
+      .getByLabel("Deskripsi singkat")
+      .fill(
+        "Fixture development untuk memvalidasi pembayaran tamu tanpa akun atau OTP.",
+      );
+    await page
+      .getByLabel("Kategori utama")
+      .selectOption({ label: "Food & Beverage" });
+    await page.getByLabel("Email kontak").fill(email);
+    const logo = await sharp({
+      create: { width: 64, height: 64, channels: 3, background: "#d93727" },
+    })
+      .png()
+      .toBuffer();
+    await page
+      .getByLabel("Logo brand")
+      .setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: logo });
+    await page.getByRole("checkbox").check();
+    await expect(page.getByLabel("Preview penempatan brand")).toContainText(
+      /Estimasi #/,
+    );
+    await page.getByRole("button", { name: "BAYAR & MULAI MENDAKI" }).click();
+    await expect(page).toHaveURL(/\/payment\/[a-f0-9-]+$/);
+    const reference = page.url().split("/").pop()!;
+    await expect(
+      page.getByRole("heading", { name: "Menunggu konfirmasi pembayaran…" }),
+    ).toBeVisible();
+    const payment = await db
+      .from("payments")
+      .select("brand_id,amount,status,guest_session_hash")
+      .eq("public_reference", reference)
+      .single();
+    expect(payment.error).toBeNull();
+    brandId = payment.data!.brand_id;
+    const pending = await db
+      .from("brands")
+      .select("status,total_spend,verification_status,created_by")
+      .eq("id", brandId!)
+      .single();
+    expect(pending.data).toMatchObject({
+      status: "pending_payment",
+      total_spend: 0,
+      verification_status: "unverified",
+      created_by: null,
+    });
+    expect(
+      (await db.from("all_time_leaderboard").select("id").eq("id", brandId!))
+        .data,
+    ).toEqual([]);
+    expect(
+      (await context.cookies()).some((c) => c.name.includes("auth-token")),
+    ).toBe(false);
+    const outsider = await browser.newContext();
+    try {
+      const status = await outsider.request.get(
+        `${origin}/api/payment/${reference}`,
+      );
+      const publicData = await status.json();
+      expect(JSON.stringify(publicData)).not.toContain(email);
+      expect(JSON.stringify(publicData)).not.toContain(
+        payment.data!.guest_session_hash,
+      );
+      expect(publicData.can_manage_payment).toBe(false);
+      await outsider.request.post(`${origin}/api/guest/session`, {
+        headers: { origin },
+      });
+      expect(
+        (
+          await outsider.request.post(`${origin}/api/payments/mock`, {
+            headers: { origin },
+            data: { reference },
+          })
+        ).status(),
+      ).toBe(403);
+    } finally {
+      await outsider.close();
+    }
+    // A server settlement while the status page is open must be picked up by polling.
+    const settled = await context.request.post("/api/payments/mock", {
+      headers: { origin },
+      data: { reference },
+    });
+    expect(settled.ok()).toBe(true);
+    await expect(
+      page.getByRole("heading", { name: `🚀 ${name} naik!` }),
+    ).toBeVisible({ timeout: 15000 });
+    expect(
+      (
+        await context.request.post("/api/payments/mock", {
+          headers: { origin },
+          data: { reference },
+        })
+      ).ok(),
+    ).toBe(true);
+    expect(
+      (
+        await db
+          .from("brands")
+          .select("total_spend")
+          .eq("id", brandId!)
+          .single()
+      ).data?.total_spend,
+    ).toBe(10000);
+    const ranked = await db
+      .from("all_time_leaderboard")
+      .select("slug,rank,category_rank")
+      .eq("id", brandId!)
+      .single();
+    expect(ranked.data?.rank).toBeGreaterThan(0);
+    expect(ranked.data?.category_rank).toBeGreaterThan(0);
+    expect(
+      (
+        await db
+          .rpc("today_leaderboard")
+          .select("spend")
+          .eq("id", brandId!)
+          .single()
+      ).data?.spend,
+    ).toBe(10000);
+    await page.getByRole("link", { name: "LIHAT POSISI" }).click();
+    await expect(page.locator(".climb-arrival")).toContainText(name);
+    await page.goto(`/brand/${ranked.data!.slug}`);
+    expect(await page.content()).not.toContain(email);
+    await page.getByRole("link", { name: "LANJUT MENDAKI" }).click();
+    await page
+      .getByLabel("Email kontak")
+      .fill(`contributor-${suffix}@gmail.com`);
+    await page
+      .getByLabel("Promotional Spend / Bid Amount (rupiah)")
+      .fill("50000");
+    await page.getByRole("checkbox").check();
+    await page.getByRole("button", { name: "BAYAR & MULAI MENDAKI" }).click();
+    await expect(page).toHaveURL(/\/payment\//);
+    await page
+      .getByRole("button", { name: "DEV: Simulasikan pembayaran berhasil" })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: `🚀 ${name} naik!` }),
+    ).toBeVisible();
+    expect(
+      (
+        await db
+          .from("brands")
+          .select("total_spend,name")
+          .eq("id", brandId!)
+          .single()
+      ).data,
+    ).toMatchObject({ name, total_spend: 60000 });
+    expect(
+      (
+        await db
+          .from("brand_members")
+          .select("user_id")
+          .eq("brand_id", brandId!)
+      ).data,
+    ).toEqual([]);
+    await page.screenshot({
+      path: ".local-qa/guest-payment-success.png",
+      fullPage: true,
+    });
+  } finally {
+    // Retain the development financial ledger. Hide only this uniquely named fixture.
+    if (brandId) {
+      const result = await db
+        .from("brands")
+        .update({ status: "suspended", suspended_at: new Date().toISOString() })
+        .eq("id", brandId)
+        .eq("name", name);
+      expect(result.error).toBeNull();
+      await db.from("admin_audit_logs").insert({
+        action: "development_fixture_suspended",
+        entity_type: "brand",
+        entity_id: brandId,
+        reason:
+          "Guest checkout browser test completed; paid test ledger retained.",
+      });
+    }
+  }
+});
