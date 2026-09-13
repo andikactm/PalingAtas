@@ -137,9 +137,11 @@ export function PaymentResult({ initial }: { initial: PublicPayment }) {
             {b.name} · {currency(data.amount)}
           </p>
           <p>
-            {pending
-              ? "Pembayaran sedang diverifikasi oleh server. Halaman ini diperbarui otomatis; kamu tidak perlu membayar ulang."
-              : "Spend belum ditambahkan ke leaderboard."}
+            {pending && data.can_retry
+              ? "Checkout sebelumnya belum berhasil disiapkan. Klik Coba Lagi untuk melanjutkan pada brand yang sama."
+              : pending
+                ? "Pembayaran sedang diverifikasi oleh server. Halaman ini diperbarui otomatis; kamu tidak perlu membayar ulang."
+                : "Spend belum ditambahkan ke leaderboard."}
           </p>
         </>
       )}
@@ -163,18 +165,15 @@ export function PaymentResult({ initial }: { initial: PublicPayment }) {
           </button>
         </div>
       )}
-      {!pending &&
-        !paid &&
-        data.status !== "refunded" &&
-        data.can_manage_payment && (
-          <button
-            className="button"
-            disabled={busy}
-            onClick={() => action("retry")}
-          >
-            Coba Lagi
-          </button>
-        )}
+      {data.can_retry && (
+        <button
+          className="button"
+          disabled={busy}
+          onClick={() => action("retry")}
+        >
+          Coba Lagi
+        </button>
+      )}
       {paid && (
         <p className="muted">
           Kepemilikan terpisah dari pembayaran.{" "}

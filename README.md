@@ -20,6 +20,12 @@ Ranking menunjukkan promotional spend, bukan kualitas, popularitas, revenue, mar
 
 See [`docs/guest-checkout.md`](docs/guest-checkout.md) for the implemented lifecycle, security boundaries, optional ownership, and tests.
 
+Duplicate pending domains now resume their existing payment, or create a fresh
+order on the same unpaid brand after failure/expiry or abandoned initialization.
+A new browser can recover payment access with the original contact email, without
+OTP or profile-edit rights. The [sandbox archive guide](docs/guest-checkout.md#optional-sandbox-archive)
+provides a dry-run-first operator tool that preserves the entire financial history.
+
 ## Local setup
 
 For guided **Supabase Cloud development with mock payments**, see

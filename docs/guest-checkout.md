@@ -38,13 +38,14 @@ ledger. Neither approval nor email delivery is required for activation.
 
 The development-only mock endpoint reads the amount from the existing payment
 and invokes the same settlement function. A reference alone cannot authorize a
-mock payment: the initiating guest cookie must match. Production rejects mock.
+mock payment: the initiating or recovered guest session must have payment
+access. Production rejects mock.
 
 ## Status, retry, and privacy
 
 The status page polls trusted database state every five seconds while visible
 and pending. Its response contains no email, session hash, provider transaction
-ID, or claim token. Only the initiating session gets the hosted-checkout link,
+ID, or claim token. Only an authorized payment session gets the hosted-checkout link,
 reconciliation control, and retry control. Retry is allowed for terminal
 failed/expired/cancelled/denied orders and creates a separate order without
 changing the brand. A provider timeout leaves the original order available for
@@ -52,9 +53,57 @@ reconciliation; it never triggers blind creation of another charge.
 
 `pa_guest` is a random HttpOnly, SameSite=Lax cookie lasting 30 days. It grants
 payment-session controls, not brand editing. A lost cookie does not hide public
-payment results but requires operator help to recover a still-private pending
-checkout. Incomplete pending listings/logos are retained for reconciliation;
-automatic expiry cleanup is a future maintenance job, not a financial deletion.
+payment results. Re-submit the same normalized domain with the original contact
+email to recover a private pending checkout; email matching grants payment access
+only, never ownership. A different email from an unknown session reveals no
+payment reference or original contact. No OTP or SMTP is required.
+
+`recover_guest_checkout` locks the existing brand row. Active duplicates return
+the existing name/profile and **LANJUT MENDAKI**. Pending duplicates return the
+original payment reference, brand name and original amount with **LANJUTKAN
+PEMBAYARAN**. The submitted replacement profile/logo is ignored. Recovery access
+is stored in a private RLS table and expires after 30 days.
+
+Expired/failed/cancelled/denied payments create a fresh order on the same unpaid
+pending brand. A missing payment, or initialization without a saved checkout URL
+older than 15 minutes, can also recover. Concurrent recovery requests share one
+new order; repeated request keys retain their original order. Old payment rows
+remain intact. Existing pending Midtrans orders are checked with the authenticated
+status API, and terminal/paid responses use the shared settlement function before
+recovery is re-evaluated. A timeout or 404 never proves expiry: Midtrans can return
+404 before the visitor chooses a payment method ([Midtrans guidance](https://docs.midtrans.com/docs/snap-advanced-feature)).
+Orders with an existing checkout URL are not expired solely based on local age.
+If the authenticated status API specifically returns 404 for an abandoned Snap
+session, a conditional database lease allows a token refresh on the **same order
+ID**, at most once per 15 minutes. It retains the amount/reference and changes
+only checkout metadata. Network errors do not trigger refresh. Midtrans describes
+this token replacement in its [technical FAQ](https://docs.midtrans.com/docs/technical-faq).
+
+## Optional sandbox archive
+
+Migration `202609130001_pending_recovery.sql` also adds a service-only archive RPC
+and provider-environment provenance. This is an operator tool, not a public route.
+Preview candidates from the configured development project:
+
+```powershell
+node --env-file=.env.local scripts/archive-unpaid-sandbox.mjs
+```
+
+After reviewing an eligible ID, explicitly archive that one submission:
+
+```powershell
+$env:ALLOW_SANDBOX_CLEANUP='true'
+node --env-file=.env.local scripts/archive-unpaid-sandbox.mjs --apply --brand <UUID> --reason "Abandoned sandbox test submission"
+Remove-Item Env:ALLOW_SANDBOX_CLEANUP
+```
+
+The RPC atomically rechecks: pending, ownerless, zero spend, older than one day,
+no spend adjustments, no paid/refunded payments, no usable checkout, and only
+known mock/sandbox orders. Unknown historical Midtrans environments and live
+orders are excluded. It marks the listing rejected and records an audit reason;
+it never deletes financial events, payments, brand details or logos. **The domain
+remains reserved.** Use ordinary recovery, not archive, when intending to resume
+payment for the same domain. No cleanup is performed automatically.
 
 Contact email stays in private `brand_private`/`payments`/outbox tables. No new
 anonymous insert/update grants exist. New RPCs are service-role-only. Guest

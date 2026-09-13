@@ -112,6 +112,70 @@ test("guest submission → pending → verified mock → mountain → guest top-
           })
         ).status(),
       ).toBe(403);
+      const category = await db
+        .from("brands")
+        .select("category_id,name,tagline,logo_path")
+        .eq("id", brandId!)
+        .single();
+      const duplicate = await outsider.request.post(
+        `${origin}/api/submissions`,
+        {
+          headers: { origin },
+          multipart: {
+            name: "Cannot overwrite original name",
+            website: `https://www.guest-${suffix}.example.com`,
+            tagline: "Cannot overwrite original tagline",
+            description: "Another attempt must retain the same brand profile.",
+            category_id: category.data!.category_id,
+            contact_email: email,
+            amount: "25000",
+            request_key: crypto.randomUUID(),
+          },
+        },
+      );
+      expect(duplicate.status()).toBe(200);
+      expect(await duplicate.json()).toMatchObject({
+        code: "PENDING_PAYMENT_EXISTS",
+        reference,
+        amount: 10000,
+        brand_name: name,
+      });
+      const recovered = await (
+        await outsider.request.get(`${origin}/api/payment/${reference}`)
+      ).json();
+      expect(recovered.can_manage_payment).toBe(true);
+      expect(recovered.mock).toBe(true);
+      expect(JSON.stringify(recovered)).not.toContain(email);
+      expect(
+        (await db.from("payments").select("id").eq("brand_id", brandId!)).data,
+      ).toHaveLength(1);
+      expect(
+        (
+          await db
+            .from("brand_members")
+            .select("user_id")
+            .eq("brand_id", brandId!)
+        ).data,
+      ).toEqual([]);
+      expect(
+        (
+          await db
+            .from("brands")
+            .select("category_id,name,tagline,logo_path")
+            .eq("id", brandId!)
+            .single()
+        ).data,
+      ).toEqual(category.data);
+      // A recovered session can settle the existing mock payment; the original
+      // page must observe the trusted state through its ordinary polling.
+      expect(
+        (
+          await outsider.request.post(`${origin}/api/payments/mock`, {
+            headers: { origin },
+            data: { reference },
+          })
+        ).ok(),
+      ).toBe(true);
     } finally {
       await outsider.close();
     }

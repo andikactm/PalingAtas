@@ -40,6 +40,12 @@ export function SubmissionForm({
     [logo, setLogo] = useState("");
   const [message, setMessage] = useState(""),
     [duplicate, setDuplicate] = useState(""),
+    [existingName, setExistingName] = useState(""),
+    [resume, setResume] = useState<{
+      url: string;
+      name: string;
+      amount: number;
+    } | null>(null),
     [busy, setBusy] = useState(false),
     [ready, setReady] = useState(false),
     [target, setTarget] = useState<BidTarget | null>(initialTarget);
@@ -113,6 +119,7 @@ export function SubmissionForm({
     setBusy(true);
     setMessage("");
     setDuplicate("");
+    setResume(null);
     requestKey.current ||= crypto.randomUUID();
     const form = new FormData(event.currentTarget);
     form.set("request_key", requestKey.current);
@@ -137,7 +144,14 @@ export function SubmissionForm({
         },
       );
       const data = await response.json();
-      if (data.code === "TARGET_CHANGED") {
+      if (data.code === "PENDING_PAYMENT_EXISTS") {
+        setMessage(data.message);
+        setResume({
+          url: data.url,
+          name: data.brand_name,
+          amount: data.amount,
+        });
+      } else if (data.code === "TARGET_CHANGED") {
         setAmount(data.amount);
         setTarget((t) => (t ? { ...t, amount: data.amount } : null));
         setMessage(
@@ -146,6 +160,7 @@ export function SubmissionForm({
       } else if (!response.ok) {
         setMessage(data.error || "Checkout belum berhasil.");
         setDuplicate(data.slug || "");
+        setExistingName(data.brand_name || "");
       } else {
         sessionStorage.setItem("pa_last_payment", data.url);
         window.location.assign(data.url);
@@ -345,12 +360,24 @@ export function SubmissionForm({
         {message && (
           <div className="message full" role="alert">
             {message}
+            {resume && (
+              <p>
+                <strong>{resume.name}</strong> · {currency(resume.amount)}
+                <br />
+                <Link className="button" href={resume.url}>
+                  LANJUTKAN PEMBAYARAN
+                </Link>
+              </p>
+            )}
             {duplicate && (
               <p>
+                <Link href={`/brand/${duplicate}`}>
+                  {existingName || "Lihat brand yang sudah ada"}
+                </Link>
+                <br />
                 <Link href={`/brand/${duplicate}/bid`}>
-                  Naikkan Brand Ini ↑
-                </Link>{" "}
-                · <Link href="/claim">Kelola / Klaim Brand</Link>
+                  LANJUT MENDAKI ↑
+                </Link> · <Link href="/claim">Kelola / Klaim Brand</Link>
               </p>
             )}
           </div>

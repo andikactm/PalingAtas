@@ -178,6 +178,7 @@ async function verify({ api, db }) {
       "guest_rate_limits",
       "brand_claim_tokens",
       "brand_claim_requests",
+      "guest_payment_access",
     ]) {
       ensure(
         tables.some((row) => row.relname === table && row.relrowsecurity),
@@ -242,7 +243,9 @@ async function verify({ api, db }) {
   ensure(settings.ok, `Auth settings endpoint failed (${settings.status}).`);
   const auth = await settings.json();
   console.log("PASS server key and Auth API (admin / optional ownership)");
-  console.log(`Optional email login: ${auth.external?.email === true && auth.disable_signup === false ? "enabled" : "disabled; guest checkout is unaffected"}`);
+  console.log(
+    `Optional email login: ${auth.external?.email === true && auth.disable_signup === false ? "enabled" : "disabled; guest checkout is unaffected"}`,
+  );
   const bucket = await adminDb.storage.getBucket("brand-logos");
   ensure(
     !bucket.error &&

@@ -3,6 +3,7 @@ import { guestSubmissionSchema, safeWebsite } from "@/lib/validation";
 import { uploadLogo } from "@/lib/logo";
 import { service } from "@/lib/supabase";
 import { createGuestOrder, openCheckout } from "@/lib/payments/checkout";
+import { recoverDomain } from "@/lib/payments/recovery";
 export const runtime = "nodejs";
 export async function POST(request: Request) {
   try {
@@ -26,29 +27,21 @@ export async function POST(request: Request) {
       });
     }
     const website = safeWebsite(data.website);
-    async function duplicate() {
-      const { data: existing } = await db
-        .from("brands")
-        .select("slug,status")
-        .eq("normalized_domain", website.domain)
-        .maybeSingle();
-      return Response.json(
-        {
-          error:
-            existing?.status === "active"
-              ? "Brand ini sudah ada di PalingAtas."
-              : "Domain ini sudah diajukan. Lanjutkan melalui halaman pembayaran sebelumnya atau hubungi pengelola.",
-          slug: existing?.status === "active" ? existing.slug : undefined,
-        },
-        { status: 409 },
+    const duplicate = () =>
+      recoverDomain(
+        website.domain,
+        session,
+        data.contact_email,
+        data.amount,
+        data.request_key,
+        request,
       );
-    }
     const { data: found } = await db
       .from("brands")
       .select("id")
       .eq("normalized_domain", website.domain)
       .maybeSingle();
-    if (found) return duplicate();
+    if (found) return await duplicate();
     if (!(logo instanceof File) || !logo.size) throw new Error("INVALID_LOGO");
     const id = crypto.randomUUID();
     const logoPath = await uploadLogo(logo, id);
@@ -76,7 +69,8 @@ export async function POST(request: Request) {
       );
     } catch (error) {
       await db.storage.from("brand-logos").remove([logoPath]);
-      if ((error as { code?: string }).code === "23505") return duplicate();
+      if ((error as { code?: string }).code === "23505")
+        return await duplicate();
       throw error;
     }
     if (result.reused) await db.storage.from("brand-logos").remove([logoPath]);

@@ -1,5 +1,44 @@
 # Verification record
 
+## Duplicate domain and pending payment recovery — 2026-09-13
+
+Replaced the unconditional pending-domain 409 with server-authorized recovery.
+Active domains return their existing listing/top-up. Pending domains return the
+original payment reference and continuation CTA. An original guest cookie or
+matching private contact email authorizes payment controls only. Terminal orders
+and abandoned no-URL initializations use a new order on the same unpaid brand;
+no profile, ownership, payment history or ranking rules are overwritten.
+
+- 129 unit/API tests passed, including active/pending recovery, authoritative
+  Midtrans reconciliation, 404 token refresh using the same order, stale retry,
+  hostile request fields and preservation of existing checkout authorization.
+- All seven migrations and full SQL integration passed in a fresh disposable
+  local database. Added expired/failed/denied/cancelled and no-payment recovery,
+  concurrent order and Snap refresh leases, no duplicate brand, contact-bound
+  access, paid-ledger preservation and audited sandbox archive checks. Actual
+  anonymous sensitive mutations remain denied.
+- Seventh migration applied to development Supabase Cloud. Verified TLS,
+  migration history, RLS (including private guest payment access), public API,
+  server key, optional Auth and Storage checks passed.
+- Public Chromium: 14 passed, including active/pending duplicate continuation on
+  375px mobile. Connected Cloud mock Chromium: passed separately, including
+  real logo upload, unknown-session denial, recovery from a new browser with
+  the original contact email, no profile/membership changes, same payment/amount,
+  recovered-session settlement, polling, mountain ranking and guest top-up.
+  The uniquely named mock fixture was suspended, with its financial records kept.
+- Lint, typecheck and production build passed. Build used process-only Midtrans
+  configuration; local development remains mock.
+- Sandbox archive dry run succeeded with no eligible candidates and no writes.
+  SQL tests verified refusal for paid, live, unknown-environment, recent and
+  usable orders. The tool archives one explicitly selected unpaid submission
+  with an audit reason; it does not delete records or release its domain.
+
+Midtrans token renewal follows the documented same-order replacement behavior
+([technical FAQ](https://docs.midtrans.com/docs/technical-faq)). Real Midtrans
+payment/expiry acceptance still requires Sandbox testing; mock and SDK-boundary
+tests do not establish real provider settlement. No email or dashboard redirect
+configuration changes are required for this refactor.
+
 ## Deployed guest Origin rejection — 2026-09-13
 
 Reproduced HTTP 403 with `Akses ditolak.` on both `/api/guest/session` and

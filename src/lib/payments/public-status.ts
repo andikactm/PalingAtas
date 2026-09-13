@@ -3,12 +3,14 @@ import { service } from "../supabase";
 import { guestSession } from "../guest";
 import { isMock } from "./provider";
 import { z } from "zod";
+import { canManagePayment } from "./access";
+import { retryablePayment } from "./recovery";
 export async function paymentRecord(reference: string) {
   if (!z.uuid().safeParse(reference).success) return null;
   const { data, error } = await service()
     .from("payments")
     .select(
-      "id,brand_id,public_reference,provider_order_id,provider,amount,status,purpose,checkout_url,guest_session_hash,payer_email",
+      "id,brand_id,public_reference,provider_order_id,provider,amount,status,purpose,checkout_url,guest_session_hash,payer_email,created_at",
     )
     .eq("public_reference", reference)
     .maybeSingle();
@@ -34,7 +36,7 @@ export async function publicPayment(reference: string) {
       .maybeSingle(),
   ]);
   const sameSession = await guestSession()
-    .then((s) => s === p.guest_session_hash)
+    .then((s) => canManagePayment(p, s))
     .catch(() => false);
   return {
     reference: p.public_reference,
@@ -53,6 +55,7 @@ export async function publicPayment(reference: string) {
     },
     checkout_url: sameSession ? p.checkout_url : null,
     can_manage_payment: sameSession,
+    can_retry: sameSession && retryablePayment(p),
     mock: sameSession && p.provider === "mock" && isMock(),
   };
 }

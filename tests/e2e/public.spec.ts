@@ -1,4 +1,76 @@
 import { test, expect } from "@playwright/test";
+
+for (const state of ["active", "pending"])
+  test(`duplicate ${state} domain offers a clear continuation on mobile`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 950 });
+    const reference = "10000000-0000-4000-8000-000000000001";
+    await page.route("**/api/submissions", (route) =>
+      route.fulfill({
+        status: state === "active" ? 409 : 200,
+        json:
+          state === "active"
+            ? {
+                error: "Brand ini sudah ada di PalingAtas.",
+                slug: "awan-kertas",
+                brand_name: "Original Brand",
+              }
+            : {
+                code: "PENDING_PAYMENT_EXISTS",
+                message: "Brand ini sudah diajukan dan menunggu pembayaran.",
+                reference,
+                url: `/payment/${reference}`,
+                brand_name: "Original Brand",
+                amount: 25000,
+              },
+      }),
+    );
+    await page.goto("/submit");
+    await page
+      .getByLabel("Nama brand", { exact: true })
+      .fill("Different submitted name");
+    await page
+      .getByLabel("Website", { exact: true })
+      .fill("https://duplicate.example.com");
+    await page
+      .getByLabel("Tagline", { exact: true })
+      .fill("A different tagline");
+    await page
+      .getByLabel("Deskripsi singkat")
+      .fill("A valid brand submission description.");
+    await page
+      .getByLabel("Kategori utama")
+      .selectOption({ label: "Food & Beverage" });
+    await page.getByLabel("Email kontak").fill("guest@gmail.com");
+    await page.getByLabel("Logo brand").setInputFiles({
+      name: "logo.png",
+      mimeType: "image/png",
+      buffer: Buffer.from("intercepted upload fixture"),
+    });
+    await page.getByRole("checkbox").check();
+    await page.getByRole("button", { name: "BAYAR & MULAI MENDAKI" }).click();
+    await expect(page.getByRole("main").getByRole("alert")).toContainText(
+      "Original Brand",
+    );
+    const link = page.getByRole("link", {
+      name: state === "active" ? /LANJUT MENDAKI/ : "LANJUTKAN PEMBAYARAN",
+    });
+    await expect(link).toBeVisible();
+    await expect(link).toHaveAttribute(
+      "href",
+      state === "active" ? "/brand/awan-kertas/bid" : `/payment/${reference}`,
+    );
+    if (state === "pending")
+      await expect(page.getByRole("main").getByRole("alert")).toContainText(
+        "25.000",
+      );
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+  });
 test("guest top-up keeps the selected amount without profile editing", async ({
   page,
 }) => {

@@ -1,4 +1,5 @@
 import { testGuestDatabase } from "./test-guest-db.mjs";
+import { testRecoveryDatabase } from "./test-recovery-db.mjs";
 import pg from "pg";
 import { readFile, readdir } from "node:fs/promises";
 import assert from "node:assert/strict";
@@ -266,6 +267,7 @@ try {
   assert.ok(metrics.repeat_brands > 0);
   console.log("PASS initial purpose, rank history, repeat-payment metrics");
   await testGuestDatabase(q, user, other, categories[0].id);
+  await testRecoveryDatabase(q, categories[0].id);
   console.log("Database integration suite passed.");
 } finally {
   await pool.end();

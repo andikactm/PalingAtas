@@ -2,6 +2,12 @@ import "server-only";
 import { service } from "../supabase";
 import { isMock, provider } from "./provider";
 import { assertOrigin } from "../http";
+export const paymentEnvironment = () =>
+  isMock()
+    ? "mock"
+    : process.env.MIDTRANS_IS_PRODUCTION === "true"
+      ? "live"
+      : "sandbox";
 export async function openCheckout(
   result: {
     reference: string;
@@ -51,7 +57,11 @@ export async function createGuestOrder(
   requestKey: string,
 ) {
   const { data: result, error } = await service().rpc("create_guest_checkout", {
-    p_data: { ...data, provider: isMock() ? "mock" : "midtrans" },
+    p_data: {
+      ...data,
+      provider: isMock() ? "mock" : "midtrans",
+      provider_environment: paymentEnvironment(),
+    },
     p_brand: brand,
     p_amount: amount,
     p_order: `pa-${crypto.randomUUID()}`,

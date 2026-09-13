@@ -1,5 +1,6 @@
 import { guestGuard, limitedBody } from "@/lib/guest";
 import { paymentRecord } from "@/lib/payments/public-status";
+import { canManagePayment } from "@/lib/payments/access";
 import { isMock } from "@/lib/payments/provider";
 import { currentUser, ownedBrand, service } from "@/lib/supabase";
 import { settlePayment } from "@/lib/payments/settle";
@@ -13,7 +14,8 @@ export async function POST(request: Request) {
     if (body.reference) {
       const session = await guestGuard(request, "payment-check", 60);
       p = await paymentRecord(body.reference);
-      if (!p || p.guest_session_hash !== session) throw new Error("FORBIDDEN");
+      if (!p || !(await canManagePayment(p, session)))
+        throw new Error("FORBIDDEN");
     } else {
       const user = await currentUser();
       if (!user) return new Response(null, { status: 401 });
