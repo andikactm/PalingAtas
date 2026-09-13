@@ -1,5 +1,6 @@
 import { testGuestDatabase } from "./test-guest-db.mjs";
 import { testRecoveryDatabase } from "./test-recovery-db.mjs";
+import { testLegacyRecoveryDatabase } from "./test-legacy-recovery-db.mjs";
 import pg from "pg";
 import { readFile, readdir } from "node:fs/promises";
 import assert from "node:assert/strict";
@@ -268,6 +269,7 @@ try {
   console.log("PASS initial purpose, rank history, repeat-payment metrics");
   await testGuestDatabase(q, user, other, categories[0].id);
   await testRecoveryDatabase(q, categories[0].id);
+  await testLegacyRecoveryDatabase(q, categories[0].id);
   console.log("Database integration suite passed.");
 } finally {
   await pool.end();

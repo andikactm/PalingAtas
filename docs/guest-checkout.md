@@ -64,6 +64,23 @@ original payment reference, brand name and original amount with **LANJUTKAN
 PEMBAYARAN**. The submitted replacement profile/logo is ignored. Recovery access
 is stored in a private RLS table and expires after 30 days.
 
+Migration `202609130002_legacy_checkout_recovery.sql` covers records retained
+from the Auth-first lifecycle. Unpaid, never-published `submitted` and `approved`
+listings transition to `pending_payment` only after the same payment-access
+check. A `draft` is eligible only if it has no creator or members. Existing
+creators, members, private contacts, profiles and verification remain unchanged.
+The transition is audited and commits atomically with payment recovery. Suspended
+and rejected listings, owned drafts, prior paid/refunded events, paid timestamps,
+spend adjustments and nonzero spend cannot use this compatibility path. Active
+listings continue through ordinary guest top-up.
+
+Legacy Auth-first payments may have no `payer_email`. An authorized retry reads
+the existing private brand contact server-side; it does not accept a replacement
+email or expose that contact in the public payment response. Migration application
+does not bulk-convert old records or create payments for them. Recover through
+the submission form with the original contact email; no manual record cleanup
+is necessary for an eligible legacy submission.
+
 Expired/failed/cancelled/denied payments create a fresh order on the same unpaid
 pending brand. A missing payment, or initialization without a saved checkout URL
 older than 15 minutes, can also recover. Concurrent recovery requests share one

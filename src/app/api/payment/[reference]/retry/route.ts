@@ -32,11 +32,32 @@ export async function POST(
       .eq("id", p.brand_id)
       .single();
     if (error) throw error;
-    if (brand?.status === "pending_payment")
+    if (!brand || ["suspended", "rejected"].includes(brand.status))
+      return Response.json(
+        { error: "Listing ini tidak dapat menerima pembayaran saat ini." },
+        { status: 409 },
+      );
+    // Auth-first orders predate payer_email. Resolve their private contact only
+    // after payment access has been authorized; never accept an email override.
+    let email = p.payer_email;
+    if (!email) {
+      const { data: contact, error: contactError } = await service()
+        .from("brand_private")
+        .select("contact_email")
+        .eq("brand_id", p.brand_id)
+        .single();
+      if (contactError) throw contactError;
+      email = contact?.contact_email;
+    }
+    if (
+      ["pending_payment", "submitted", "approved", "draft"].includes(
+        brand.status,
+      )
+    )
       return await recoverDomain(
         brand.normalized_domain,
         session,
-        p.payer_email,
+        email,
         p.amount,
         request_key,
         request,
@@ -47,7 +68,7 @@ export async function POST(
           {},
           p.brand_id,
           p.amount,
-          p.payer_email,
+          email,
           session,
           request_key,
         ),

@@ -1,5 +1,48 @@
 # Verification record
 
+## Legacy lifecycle compatibility — 2026-09-13
+
+Read-only Cloud inspection found an Auth-first submission with status `submitted`,
+zero spend, an existing creator/member, no payments, no adjustments and no
+moderation audit. The specific reported domain was not supplied during the audit;
+this is the observed legacy record shape, not an assumption that all rejections
+have that cause. Other inactive inspected fixtures were deliberately suspended
+with paid mock history and remain blocked.
+
+The message in `src/lib/payments/recovery.ts` maps RPC `unavailable`/`missing` to
+HTTP 409. Migration 6 preserved `draft`/`submitted`/`approved` records while adding
+`pending_payment`; migration 7 recovery rejected every non-active status except
+`pending_payment` before contacting Midtrans. Thus the legacy submitted record
+was rejected despite having no payment to fail or expire.
+
+Migration 8 adds an on-demand, audited transition for eligible unpaid legacy
+submissions after contact/session authorization. Existing ownership and profile
+data remain intact. It refuses moderated listings, owned drafts, prior public
+listings and financial history. Retry also resolves missing legacy payer email
+from private contact data after access authorization. No user record is manually
+converted and no financial history is deleted.
+
+- Unit/API: 134 passed, including the exact HTTP 409 mapping and legacy retry
+  with missing payer email and blocked unauthorized/moderated access.
+- Full database integration: all eight migrations passed in a new local test
+  database. Exact owned/submitted/no-payment fixture reproduced; recovery,
+  activation, unchanged ownership/profile, audit, concurrent recovery, old
+  pending/terminal Auth-first payments, and moderation/financial guards passed.
+  Anonymous sensitive mutations and service-only RPC permissions remain blocked.
+- Public browser suite: 14 passed; two Cloud tests skipped in the public run.
+- Development Cloud browser suite: both tests passed separately. New legacy
+  fixture recovered via the public form without Auth, retained its original
+  profile and one payment, then activated through shared mock settlement.
+  Both test fixtures were suspended afterward, retaining their financial history.
+- Cloud migration 8 applied; verified TLS, migration history, RLS, public APIs,
+  service credentials and Storage checks passed.
+- Typecheck, lint and production build passed. Local environment remains mock;
+  build validation used only process-level Midtrans settings.
+
+Real Midtrans settlement still requires Sandbox acceptance; no live payment
+was initiated for the inspected user record. Eligible legacy records can be
+recovered through `/submit` with the original contact email, without cleanup.
+
 ## Duplicate domain and pending payment recovery — 2026-09-13
 
 Replaced the unconditional pending-domain 409 with server-authorized recovery.

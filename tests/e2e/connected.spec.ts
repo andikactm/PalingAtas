@@ -1,6 +1,154 @@
 import { test, expect } from "@playwright/test";
 import { createClient } from "@supabase/supabase-js";
 import sharp from "sharp";
+
+test("legacy submitted listing recovers through the public form without a duplicate", async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(120000);
+  test.skip(
+    process.env.E2E_CONNECTED !== "true" &&
+      process.env.E2E_GUEST_CLOUD !== "true",
+    "Requires explicitly selected development Supabase.",
+  );
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
+  if (
+    process.env.E2E_GUEST_CLOUD !== "true" &&
+    !["localhost", "127.0.0.1"].includes(new URL(url).hostname)
+  )
+    throw new Error("Remote Supabase requires development Cloud opt-in.");
+  const db = createClient(url, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
+    auth: { persistSession: false },
+  });
+  const id = crypto.randomUUID(),
+    suffix = Date.now(),
+    name = `Demo Legacy ${suffix}`,
+    domain = `legacy-${suffix}.example.test`,
+    email = `legacy-${suffix}@example.test`;
+  let created = false;
+  try {
+    const { data: cat, error: catError } = await db
+      .from("categories")
+      .select("id")
+      .eq("slug", "food-beverage")
+      .single();
+    expect(catError).toBeNull();
+    const fixture = await db
+      .from("brands")
+      .insert({
+        id,
+        slug: `legacy-${suffix}`,
+        name,
+        website_url: `https://${domain}`,
+        normalized_domain: domain,
+        tagline: "Original legacy tagline",
+        description: "Development fixture for legacy lifecycle recovery.",
+        category_id: cat!.id,
+        status: "submitted",
+        created_by: null,
+      });
+    expect(fixture.error).toBeNull();
+    created = true;
+    expect(
+      (
+        await db
+          .from("brand_private")
+          .insert({ brand_id: id, contact_email: email })
+      ).error,
+    ).toBeNull();
+    await page.goto("/submit");
+    await page
+      .getByLabel("Nama brand", { exact: true })
+      .fill("Do not overwrite legacy listing");
+    await page
+      .getByLabel("Website", { exact: true })
+      .fill(`https://www.${domain}`);
+    await page
+      .getByLabel("Tagline", { exact: true })
+      .fill("Replacement must be ignored");
+    await page
+      .getByLabel("Deskripsi singkat")
+      .fill("Replacement description must be ignored on recovery.");
+    await page
+      .getByLabel("Kategori utama")
+      .selectOption({ label: "Food & Beverage" });
+    await page.getByLabel("Email kontak").fill(email);
+    const logo = await sharp({
+      create: { width: 64, height: 64, channels: 3, background: "#dd4422" },
+    })
+      .png()
+      .toBuffer();
+    await page
+      .getByLabel("Logo brand")
+      .setInputFiles({ name: "test.png", mimeType: "image/png", buffer: logo });
+    await page.getByRole("checkbox").check();
+    await page.getByRole("button", { name: "BAYAR & MULAI MENDAKI" }).click();
+    await expect(page).toHaveURL(/\/payment\/[a-f0-9-]+$/);
+    const b = await db
+      .from("brands")
+      .select("id,status,name,tagline,total_spend,created_by")
+      .eq("normalized_domain", domain);
+    expect(b.data).toEqual([
+      {
+        id,
+        status: "pending_payment",
+        name,
+        tagline: "Original legacy tagline",
+        total_spend: 0,
+        created_by: null,
+      },
+    ]);
+    expect(
+      (await db.from("payments").select("id").eq("brand_id", id)).data,
+    ).toHaveLength(1);
+    expect(
+      (
+        await db
+          .from("admin_audit_logs")
+          .select("action")
+          .eq("entity_id", id)
+          .eq("action", "legacy_checkout_recovered")
+      ).data,
+    ).toHaveLength(1);
+    expect(
+      (await context.cookies()).some((c) => c.name.includes("auth-token")),
+    ).toBe(false);
+    await page
+      .getByRole("button", { name: "DEV: Simulasikan pembayaran berhasil" })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: `🚀 ${name} naik!` }),
+    ).toBeVisible();
+    expect(
+      (await db.from("brand_members").select("user_id").eq("brand_id", id))
+        .data,
+    ).toEqual([]);
+  } finally {
+    if (created) {
+      expect(
+        (
+          await db
+            .from("brands")
+            .update({
+              status: "suspended",
+              suspended_at: new Date().toISOString(),
+            })
+            .eq("id", id)
+        ).error,
+      ).toBeNull();
+      await db
+        .from("admin_audit_logs")
+        .insert({
+          action: "development_fixture_suspended",
+          entity_type: "brand",
+          entity_id: id,
+          reason:
+            "Legacy recovery browser test complete; financial history retained.",
+        });
+    }
+  }
+});
 test("guest submission → pending → verified mock → mountain → guest top-up", async ({
   page,
   context,

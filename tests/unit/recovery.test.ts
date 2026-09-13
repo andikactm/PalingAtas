@@ -49,6 +49,16 @@ beforeEach(() => {
   });
 });
 describe("server-authoritative domain recovery", () => {
+  it("maps an unavailable lifecycle to the exact reported HTTP 409 without reaching Midtrans", async () => {
+    mocks.rpc.mockResolvedValue({ data: { action: "unavailable" } });
+    const response = await recover();
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      error: "Listing ini tidak dapat menerima pembayaran saat ini.",
+    });
+    expect(mocks.status).not.toHaveBeenCalled();
+    expect(mocks.open).not.toHaveBeenCalled();
+  });
   it("offers the active listing and top-up without creating a transaction", async () => {
     mocks.rpc.mockResolvedValue({
       data: { action: "active", slug: "coffee", name: "Original Coffee" },
