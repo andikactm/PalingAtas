@@ -108,9 +108,74 @@ beforeEach(() => {
     redirect_url: "https://app.sandbox.midtrans.com/snap/v2/vtweb/unit-test",
   });
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
 
 describe("unauthenticated first payment with real guest guards and checkout orchestration", () => {
+  it.each(["new", "existing"])(
+    "%s brand reaches iPaymu only after a trusted local order exists",
+    async (kind) => {
+      vi.stubEnv("PAYMENT_PROVIDER", "ipaymu");
+      vi.stubEnv("IPAYMU_ENVIRONMENT", "sandbox");
+      vi.stubEnv("IPAYMU_VA", "123456");
+      vi.stubEnv("IPAYMU_API_KEY", "unit-test-key");
+      vi.stubEnv("NEXT_PUBLIC_APP_URL", origin);
+      const external = vi.fn(async () => {
+        expect(mocks.rpc).toHaveBeenCalledWith(
+          "create_guest_checkout",
+          expect.objectContaining({
+            p_data: expect.objectContaining({
+              provider: "ipaymu",
+              provider_environment: "sandbox",
+            }),
+            p_email: null,
+          }),
+        );
+        return Response.json({
+          Status: 200,
+          Data: {
+            SessionID: "unit-test",
+            Url: "https://sandbox.ipaymu.com/payment/unit-test",
+          },
+        });
+      });
+      vi.stubGlobal("fetch", external);
+      await begin(request("/api/guest/session"));
+      if (kind === "existing")
+        mocks.lookup.mockResolvedValue({
+          data: { id, status: "active", normalized_domain: "existing.example" },
+        });
+      const r =
+        kind === "new"
+          ? await submit(
+              request("/api/submissions", form({ contact_email: "" })),
+            )
+          : await contribute(
+              new Request(`${origin}/api/payments`, {
+                method: "POST",
+                headers: {
+                  origin,
+                  "x-forwarded-host": "paling-atas.vercel.app",
+                  "content-type": "application/json",
+                },
+                body: JSON.stringify({
+                  brand_id: id,
+                  amount: 10000,
+                  request_key: id,
+                }),
+              }),
+            );
+      expect(r.status).toBe(200);
+      expect((await r.json()).url).toBe(
+        "https://sandbox.ipaymu.com/payment/unit-test",
+      );
+      expect(external).toHaveBeenCalledOnce();
+      expect(mocks.snap).not.toHaveBeenCalled();
+      expect(mocks.auth).not.toHaveBeenCalled();
+    },
+  );
   it.each([undefined, "another-payer@gmail.com"])(
     "existing active brand goes directly to Midtrans from a new session with email %s",
     async (contact_email) => {

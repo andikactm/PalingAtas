@@ -58,7 +58,7 @@ export function PaymentResult({ initial }: { initial: PublicPayment }) {
         },
       );
       const result = await r.json();
-      if (!r.ok) {
+      if (!r.ok || result.error) {
         setMessage(result.error || "Status belum tersedia.");
         return;
       }

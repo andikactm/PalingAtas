@@ -1,94 +1,102 @@
 import { test, expect } from "@playwright/test";
 
-for (const state of ["active", "pending"])
-  test(`duplicate ${state} domain offers a clear continuation on mobile`, async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 375, height: 950 });
-    const reference = "10000000-0000-4000-8000-000000000001";
-    await page.route("**/api/submissions", (route) =>
-      route.fulfill({
-        json: {
-          code: "BRAND_EXISTS",
-          message: "Brand ini sudah ada di PalingAtas.",
-          brand: {
-            id: reference,
-            name: "Original Brand",
-            slug: "awan-kertas",
-            tagline: "Original tagline",
-            category_id: reference,
-            category_name: "Food & Beverage",
-            status: state === "active" ? "active" : "pending_payment",
-            total_spend: state === "active" ? 25000 : 0,
-            rank: state === "active" ? 5 : null,
-            logo_path: null,
+for (const gateway of ["midtrans", "ipaymu"])
+  for (const state of ["active", "pending"])
+    test(`duplicate ${state} domain offers ${gateway} continuation on mobile`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 375, height: 950 });
+      const reference = "10000000-0000-4000-8000-000000000001";
+      await page.route("**/api/submissions", (route) =>
+        route.fulfill({
+          json: {
+            code: "BRAND_EXISTS",
+            message: "Brand ini sudah ada di PalingAtas.",
+            brand: {
+              id: reference,
+              name: "Original Brand",
+              slug: "awan-kertas",
+              tagline: "Original tagline",
+              category_id: reference,
+              category_name: "Food & Beverage",
+              status: state === "active" ? "active" : "pending_payment",
+              total_spend: state === "active" ? 25000 : 0,
+              rank: state === "active" ? 5 : null,
+              logo_path: null,
+            },
           },
-        },
-      }),
-    );
-    const checkout = "https://app.sandbox.midtrans.com/snap/contribution-test";
-    await page.route("**/api/payments", (route) => {
-      expect(route.request().postDataJSON()).toMatchObject({
-        brand_id: reference,
-        amount: 10000,
-        contact_email: "",
-      });
-      expect(route.request().postDataJSON()).not.toHaveProperty("name");
-      return route.fulfill({ json: { url: checkout, reference } });
-    });
-    // Hosted-provider navigation fixture; no real charge is created by this UI test.
-    await page.route(checkout, (route) =>
-      route.fulfill({
-        contentType: "text/html",
-        body: "<h1>Hosted checkout fixture</h1>",
-      }),
-    );
-    await page.goto("/submit");
-    await page
-      .getByLabel("Nama brand", { exact: true })
-      .fill("Different submitted name");
-    await page
-      .getByLabel("Website", { exact: true })
-      .fill("https://duplicate.example.com");
-    await page
-      .getByLabel("Tagline", { exact: true })
-      .fill("A different tagline");
-    await page
-      .getByLabel("Deskripsi singkat")
-      .fill("A valid brand submission description.");
-    await page
-      .getByLabel("Kategori utama")
-      .selectOption({ label: "Food & Beverage" });
-    await expect(page.getByLabel("Email kontak")).not.toHaveAttribute(
-      "required",
-      "",
-    );
-    await page.getByLabel("Logo brand").setInputFiles({
-      name: "logo.png",
-      mimeType: "image/png",
-      buffer: Buffer.from("intercepted upload fixture"),
-    });
-    await page.getByRole("checkbox").check();
-    await page.getByRole("button", { name: "BAYAR & MULAI MENDAKI" }).click();
-    await expect(page.getByLabel("Brand yang dipromosikan")).toContainText(
-      "Original Brand",
-    );
-    await expect(page.getByLabel("Nama brand", { exact: true })).toHaveCount(0);
-    await expect(
-      page.getByRole("button", { name: "BAYAR & LANJUT MENDAKI" }),
-    ).toBeVisible();
-    if (state === "active")
-      await expect(page.getByLabel("Brand yang dipromosikan")).toContainText(
-        "#5 Overall",
+        }),
       );
-    expect(
-      await page.evaluate(
-        () => document.documentElement.scrollWidth <= innerWidth,
-      ),
-    ).toBe(true);
-    await page.getByRole("button", { name: "BAYAR & LANJUT MENDAKI" }).click();
-    await expect(page).toHaveURL(checkout);
-  });
+      const checkout =
+        gateway === "ipaymu"
+          ? "https://sandbox.ipaymu.com/payment/contribution-test"
+          : "https://app.sandbox.midtrans.com/snap/contribution-test";
+      await page.route("**/api/payments", (route) => {
+        expect(route.request().postDataJSON()).toMatchObject({
+          brand_id: reference,
+          amount: 10000,
+          contact_email: "",
+        });
+        expect(route.request().postDataJSON()).not.toHaveProperty("name");
+        return route.fulfill({ json: { url: checkout, reference } });
+      });
+      // Hosted-provider navigation fixture; no real charge is created by this UI test.
+      await page.route(checkout, (route) =>
+        route.fulfill({
+          contentType: "text/html",
+          body: "<h1>Hosted checkout fixture</h1>",
+        }),
+      );
+      await page.goto("/submit");
+      await page
+        .getByLabel("Nama brand", { exact: true })
+        .fill("Different submitted name");
+      await page
+        .getByLabel("Website", { exact: true })
+        .fill("https://duplicate.example.com");
+      await page
+        .getByLabel("Tagline", { exact: true })
+        .fill("A different tagline");
+      await page
+        .getByLabel("Deskripsi singkat")
+        .fill("A valid brand submission description.");
+      await page
+        .getByLabel("Kategori utama")
+        .selectOption({ label: "Food & Beverage" });
+      await expect(page.getByLabel("Email kontak")).not.toHaveAttribute(
+        "required",
+        "",
+      );
+      await page.getByLabel("Logo brand").setInputFiles({
+        name: "logo.png",
+        mimeType: "image/png",
+        buffer: Buffer.from("intercepted upload fixture"),
+      });
+      await page.getByRole("checkbox").check();
+      await page.getByRole("button", { name: "BAYAR & MULAI MENDAKI" }).click();
+      await expect(page.getByLabel("Brand yang dipromosikan")).toContainText(
+        "Original Brand",
+      );
+      await expect(page.getByLabel("Nama brand", { exact: true })).toHaveCount(
+        0,
+      );
+      await expect(
+        page.getByRole("button", { name: "BAYAR & LANJUT MENDAKI" }),
+      ).toBeVisible();
+      if (state === "active")
+        await expect(page.getByLabel("Brand yang dipromosikan")).toContainText(
+          "#5 Overall",
+        );
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+      await page
+        .getByRole("button", { name: "BAYAR & LANJUT MENDAKI" })
+        .click();
+      await expect(page).toHaveURL(checkout);
+    });
 test("guest top-up keeps the selected amount without profile editing", async ({
   page,
 }) => {

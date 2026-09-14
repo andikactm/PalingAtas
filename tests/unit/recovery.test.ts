@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/supabase", () => ({ service: () => ({ rpc: mocks.rpc }) }));
 vi.mock("@/lib/payments/provider", () => ({
-  isMock: () => false,
+  paymentProviderName: () => "midtrans",
   midtransProvider: { getPaymentStatus: mocks.status },
 }));
 vi.mock("@/lib/payments/checkout", () => ({

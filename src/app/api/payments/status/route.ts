@@ -2,7 +2,7 @@ import { guestGuard, limitedBody } from "@/lib/guest";
 import { paymentRecord } from "@/lib/payments/public-status";
 import { canManagePayment } from "@/lib/payments/access";
 import { currentUser, ownedBrand, service } from "@/lib/supabase";
-import { midtransProvider } from "@/lib/payments/provider";
+import { midtransProvider, paymentProviderName } from "@/lib/payments/provider";
 import { settlePayment } from "@/lib/payments/settle";
 import { assertOrigin, apiError } from "@/lib/http";
 export async function POST(request: Request) {
@@ -29,7 +29,7 @@ export async function POST(request: Request) {
     }
     const order = p.provider_order_id;
 
-    if (p.provider === "midtrans") {
+    if (p.provider === "midtrans" && paymentProviderName() === "midtrans") {
       const verified = await midtransProvider.getPaymentStatus(order);
       if (verified.order !== order) throw new Error("PAYMENT_MISMATCH");
       await settlePayment(verified);

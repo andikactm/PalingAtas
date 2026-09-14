@@ -1,13 +1,18 @@
 import "server-only";
 import { service } from "../supabase";
-import { isMock, provider } from "./provider";
+import { isMock, provider, paymentProviderName } from "./provider";
+import { ipaymuConfig } from "./providers/ipaymu";
 import { assertOrigin } from "../http";
 export const paymentEnvironment = () =>
   isMock()
     ? "mock"
-    : process.env.MIDTRANS_IS_PRODUCTION === "true"
-      ? "live"
-      : "sandbox";
+    : paymentProviderName() === "ipaymu"
+      ? ipaymuConfig().environment === "sandbox"
+        ? "sandbox"
+        : "live"
+      : process.env.MIDTRANS_IS_PRODUCTION === "true"
+        ? "live"
+        : "sandbox";
 export async function openCheckout(
   result: {
     reference: string;
@@ -42,7 +47,11 @@ export async function openCheckout(
     );
     const { error: saveError } = await db
       .from("payments")
-      .update({ checkout_url: checkout.url, status: "pending" })
+      .update({
+        checkout_url: checkout.url,
+        status: "pending",
+        ...(checkout.metadata ? { provider_metadata: checkout.metadata } : {}),
+      })
       .eq("public_reference", result.reference)
       .eq("status", "created");
     if (saveError) throw saveError;
@@ -51,7 +60,11 @@ export async function openCheckout(
     console.error("[checkout] provider setup pending", {
       reference: result.reference,
     });
-    return { url: `/payment/${result.reference}`, reference: result.reference };
+    return {
+      url: `/payment/${result.reference}`,
+      reference: result.reference,
+      error: "Pembayaran belum dapat dibuat. Silakan coba lagi.",
+    };
   }
 }
 export async function createGuestOrder(
@@ -65,7 +78,7 @@ export async function createGuestOrder(
   const { data: result, error } = await service().rpc("create_guest_checkout", {
     p_data: {
       ...data,
-      provider: isMock() ? "mock" : "midtrans",
+      provider: paymentProviderName(),
       provider_environment: paymentEnvironment(),
     },
     p_brand: brand,

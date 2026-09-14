@@ -1,6 +1,7 @@
 import "server-only";
 import midtrans from "midtrans-client";
 import { appUrl } from "../config";
+import { ipaymuProvider } from "./providers/ipaymu";
 export interface VerifiedPayment {
   order: string;
   transaction: string;
@@ -8,14 +9,14 @@ export interface VerifiedPayment {
   status: string;
   event: string;
 }
-interface Provider {
+export interface PaymentProvider {
   createPayment(
     order: string,
     amount: number,
     reference?: string,
     origin?: string,
-  ): Promise<{ url: string }>;
-  verifyWebhook(body: unknown): Promise<VerifiedPayment>;
+  ): Promise<{ url: string; metadata?: Record<string, string> }>;
+  verifyWebhook(body: unknown, headers?: Headers): Promise<VerifiedPayment>;
   getPaymentStatus(order: string): Promise<VerifiedPayment>;
 }
 function snap() {
@@ -62,7 +63,7 @@ function verified(value: {
     event: `${value.transaction_id}:${state}:${value.fraud_status || ""}`,
   };
 }
-const real: Provider = {
+const real: PaymentProvider = {
   async createPayment(order, amount, reference, origin = appUrl()) {
     const result = await snap().createTransaction({
       transaction_details: { order_id: order, gross_amount: amount },
@@ -85,7 +86,15 @@ const real: Provider = {
 export const isMock = () =>
   process.env.PAYMENT_PROVIDER === "mock" &&
   process.env.NODE_ENV !== "production";
-export function provider(): Provider {
+export function paymentProviderName(): "mock" | "midtrans" | "ipaymu" {
+  const name = process.env.PAYMENT_PROVIDER || "midtrans";
+  if (!["mock", "midtrans", "ipaymu"].includes(name))
+    throw new Error("PAYMENT_CONFIGURATION_REQUIRED");
+  return name as "mock" | "midtrans" | "ipaymu";
+}
+export function provider(): PaymentProvider {
+  const name = paymentProviderName();
+  if (name === "ipaymu") return ipaymuProvider;
   if (process.env.PAYMENT_PROVIDER === "mock") {
     if (process.env.NODE_ENV === "production")
       throw new Error("Mock forbidden in production");

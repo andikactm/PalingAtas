@@ -1,4 +1,5 @@
 import { testGuestDatabase } from "./test-guest-db.mjs";
+import { testIpaymuDatabase } from "./test-ipaymu-db.mjs";
 import { testRecoveryDatabase } from "./test-recovery-db.mjs";
 import { testLegacyRecoveryDatabase } from "./test-legacy-recovery-db.mjs";
 import pg from "pg";
@@ -270,6 +271,7 @@ try {
   await testGuestDatabase(q, user, other, categories[0].id);
   await testRecoveryDatabase(q, categories[0].id);
   await testLegacyRecoveryDatabase(q, categories[0].id);
+  await testIpaymuDatabase(q, categories[0].id);
   console.log("Database integration suite passed.");
 } finally {
   await pool.end();

@@ -1,6 +1,6 @@
 import "server-only";
 import { service } from "../supabase";
-import { isMock, midtransProvider } from "./provider";
+import { paymentProviderName, midtransProvider } from "./provider";
 import { openCheckout, paymentEnvironment } from "./checkout";
 import { settlePayment } from "./settle";
 import { refreshUnchargedSnap } from "./refresh-snap";
@@ -31,7 +31,7 @@ export async function recoverDomain(
       p_session: session,
       p_email: email,
       p_amount: amount,
-      p_provider: isMock() ? "mock" : "midtrans",
+      p_provider: paymentProviderName(),
       p_environment: paymentEnvironment(),
       p_order: `pa-${crypto.randomUUID()}`,
       p_reference: crypto.randomUUID(),
@@ -43,6 +43,7 @@ export async function recoverDomain(
   let result = await recover();
   if (
     result.action === "resume" &&
+    paymentProviderName() === "midtrans" &&
     result.provider === "midtrans" &&
     ["created", "pending"].includes(result.status || "")
   ) {

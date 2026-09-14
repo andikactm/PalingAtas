@@ -32,6 +32,11 @@ configured in Midtrans. Browser callbacks and redirect query strings do not
 settle or activate anything. The existing webhook checks the official SDK's
 authenticated status, then invokes the shared `settle_payment` function.
 
+With `PAYMENT_PROVIDER=ipaymu`, the same checkout uses iPaymu's hosted page and
+signed callback instead. Canonical callback/return URLs use `NEXT_PUBLIC_APP_URL`.
+The [iPaymu guide](ipaymu.md) covers Sandbox configuration, verification and
+switching back to Midtrans. Both adapters retain the shared financial boundary.
+
 Settlement retains the advisory lock, payment row lock, event/transaction
 uniqueness, integer ledger, Today WIB boundaries, and ranking history. Paid
 pending brands become active immediately. Suspended/rejected brands stay hidden

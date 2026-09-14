@@ -161,6 +161,10 @@ export function SubmissionForm({
       } else if (!response.ok) {
         setMessage(data.error || "Checkout belum berhasil.");
       } else {
+        if (data.error) {
+          setMessage(data.error);
+          return;
+        }
         sessionStorage.setItem("pa_last_payment", data.url);
         window.location.assign(data.url);
       }

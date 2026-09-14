@@ -1,5 +1,39 @@
 # Verification record
 
+## iPaymu Sandbox provider — 2026-09-14
+
+Added iPaymu API v2 hosted checkout alongside the existing Midtrans and mock
+adapters. The new signed callback route uses shared settlement only for verified
+paid events. Other documented notifications only update uncredited payment state.
+Canonical return/cancel/notify URLs use `NEXT_PUBLIC_APP_URL`. No new ownership,
+email or Auth requirement was introduced.
+
+- 199 unit/API tests passed: API signing vector, optional guest email, amount
+  minimums, environment validation, hosted response validation, timeout/network
+  failures, callback signatures/types/statuses, duplicate callbacks, amount and
+  session mismatch rejection, provider isolation and DB-authoritative status.
+- All ten migrations and full database integration passed in a fresh local test
+  database. iPaymu-specific fixtures verified activation, independent top-up,
+  concurrent/repeated settlement, unchanged profile/ownership, one listing,
+  Overall/category/Today ranking and no spend from failed/expired orders.
+  Existing actual anonymous sensitive-write/RLS tests also passed.
+- Public Chromium: 16 passed, including both Midtrans and iPaymu hosted redirect
+  fixtures on mobile. Two Cloud tests were skipped in this run and executed
+  separately against development Cloud: both passed with shared mock settlement.
+  Cloud fixtures were suspended afterward; their financial records remain.
+- Typecheck and lint passed. Production build passed with process-only
+  `PAYMENT_PROVIDER=ipaymu`, `IPAYMU_ENVIRONMENT=sandbox`, `DEMO_MODE=false`.
+  Local `.env.local` remains unchanged on mock.
+- Migration `202609140002_ipaymu_provider.sql` applied to development Cloud;
+  verified TLS, ten migration records, RLS, public APIs, server/Auth access and
+  Storage passed. It extends the provider allowlist and adds private generic
+  session metadata; paid history and shared settlement SQL were not rewritten.
+
+No real iPaymu API request or payment was made. Automated iPaymu tests use HTTP
+and callback fixtures. Complete the [Sandbox acceptance flow](ipaymu.md#staging-acceptance-test)
+after configuring private credentials on Vercel. V1 uses signed callbacks and
+DB polling; it does not implement iPaymu status-API reconciliation.
+
 ## Open guest contributions — 2026-09-14
 
 This revision supersedes the email/session ownership requirements recorded in

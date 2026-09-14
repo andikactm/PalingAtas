@@ -114,6 +114,8 @@ export function guestError(error: unknown) {
     BOT_CHECK_REQUIRED: "Verifikasi anti-bot diperlukan.",
     BODY_TOO_LARGE: "Ukuran formulir atau logo terlalu besar.",
     SERVICE_UNAVAILABLE: "Checkout belum tersedia. Coba sebentar lagi.",
+    PAYMENT_CONFIGURATION_REQUIRED:
+      "Pembayaran belum dapat dibuat. Silakan coba lagi.",
   };
   return Response.json(
     {
@@ -127,7 +129,10 @@ export function guestError(error: unknown) {
           ? 403
           : code === "RATE_LIMITED"
             ? 429
-            : code === "SERVICE_UNAVAILABLE"
+            : [
+                  "SERVICE_UNAVAILABLE",
+                  "PAYMENT_CONFIGURATION_REQUIRED",
+                ].includes(code)
               ? 503
               : 400,
     },

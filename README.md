@@ -10,6 +10,7 @@ Ranking menunjukkan promotional spend, bukan kualitas, popularitas, revenue, mar
 - Tailwind CSS 4 plus editable CSS tokens. Manrope through `next/font`. Original SVG mountain with 24 fixed desktop anchors and 9 mobile markers. The full leaderboard uses database pagination, 50 rows/page.
 - Supabase PostgreSQL, Auth (`@supabase/ssr`, cookie SSR, server `getUser()`), Storage. Server-only service role. Public queries use the publishable key/RLS.
 - Midtrans official Node SDK and hosted Snap checkout. `transaction.notification()` retrieves authenticated status from Midtrans; browser payload amounts/statuses are not authoritative.
+- iPaymu API v2 hosted checkout with signed callbacks, using the same ledger and settlement. See [iPaymu Sandbox setup](docs/ipaymu.md).
 - `settle_payment` is the financial write boundary. PostgreSQL transaction + advisory lock serialize ranking snapshots across brands. A payment row lock and unique order/transaction IDs prevent double credit. Paid ledger, cached total, activity, history, and notification outbox commit together.
 - Resend outbox with claim locking and provider idempotency keys; development logging adapter. No invasive analytics provider is installed.
 - Vercel deployment, no filesystem persistence in application runtime. Logo bytes are decoded with Sharp, metadata stripped, resized to 256×256 WebP, stored in Supabase; Next Image produces smaller displayed versions.
@@ -58,7 +59,10 @@ See `.env.example`. Never put a real secret in Git or a `NEXT_PUBLIC_` variable.
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase API URL |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Public/publishable project key |
 | `SUPABASE_SERVICE_ROLE_KEY` | Server-only trusted operations and storage uploads |
-| `PAYMENT_PROVIDER` | `midtrans` by default; `mock` only in development |
+| `PAYMENT_PROVIDER` | `midtrans` (default), `ipaymu`, or `mock` (development only) |
+| `IPAYMU_ENVIRONMENT` | `sandbox` for staging; `production` for live iPaymu |
+| `IPAYMU_VA` | Server-only iPaymu merchant VA |
+| `IPAYMU_API_KEY` | Server-only iPaymu API Key matching the selected environment |
 | `MIDTRANS_SERVER_KEY` | Server-only Midtrans sandbox/live key |
 | `NEXT_PUBLIC_MIDTRANS_CLIENT_KEY` | Reserved for embedded Snap; hosted Snap redirect does not require this key |
 | `MIDTRANS_IS_PRODUCTION` | `false` for sandbox, `true` for live |
