@@ -34,20 +34,18 @@ test("legacy submitted listing recovers through the public form without a duplic
       .eq("slug", "food-beverage")
       .single();
     expect(catError).toBeNull();
-    const fixture = await db
-      .from("brands")
-      .insert({
-        id,
-        slug: `legacy-${suffix}`,
-        name,
-        website_url: `https://${domain}`,
-        normalized_domain: domain,
-        tagline: "Original legacy tagline",
-        description: "Development fixture for legacy lifecycle recovery.",
-        category_id: cat!.id,
-        status: "submitted",
-        created_by: null,
-      });
+    const fixture = await db.from("brands").insert({
+      id,
+      slug: `legacy-${suffix}`,
+      name,
+      website_url: `https://${domain}`,
+      normalized_domain: domain,
+      tagline: "Original legacy tagline",
+      description: "Development fixture for legacy lifecycle recovery.",
+      category_id: cat!.id,
+      status: "submitted",
+      created_by: null,
+    });
     expect(fixture.error).toBeNull();
     created = true;
     expect(
@@ -73,7 +71,7 @@ test("legacy submitted listing recovers through the public form without a duplic
     await page
       .getByLabel("Kategori utama")
       .selectOption({ label: "Food & Beverage" });
-    await page.getByLabel("Email kontak").fill(email);
+    await expect(page.getByLabel("Email kontak")).toHaveValue("");
     const logo = await sharp({
       create: { width: 64, height: 64, channels: 3, background: "#dd4422" },
     })
@@ -84,6 +82,10 @@ test("legacy submitted listing recovers through the public form without a duplic
       .setInputFiles({ name: "test.png", mimeType: "image/png", buffer: logo });
     await page.getByRole("checkbox").check();
     await page.getByRole("button", { name: "BAYAR & MULAI MENDAKI" }).click();
+    await expect(page.getByLabel("Brand yang dipromosikan")).toContainText(
+      name,
+    );
+    await page.getByRole("button", { name: "BAYAR & LANJUT MENDAKI" }).click();
     await expect(page).toHaveURL(/\/payment\/[a-f0-9-]+$/);
     const b = await db
       .from("brands")
@@ -137,15 +139,13 @@ test("legacy submitted listing recovers through the public form without a duplic
             .eq("id", id)
         ).error,
       ).toBeNull();
-      await db
-        .from("admin_audit_logs")
-        .insert({
-          action: "development_fixture_suspended",
-          entity_type: "brand",
-          entity_id: id,
-          reason:
-            "Legacy recovery browser test complete; financial history retained.",
-        });
+      await db.from("admin_audit_logs").insert({
+        action: "development_fixture_suspended",
+        entity_type: "brand",
+        entity_id: id,
+        reason:
+          "Legacy recovery browser test complete; financial history retained.",
+      });
     }
   }
 });
@@ -275,7 +275,7 @@ test("guest submission → pending → verified mock → mountain → guest top-
             tagline: "Cannot overwrite original tagline",
             description: "Another attempt must retain the same brand profile.",
             category_id: category.data!.category_id,
-            contact_email: email,
+            contact_email: "different-contributor@gmail.com",
             amount: "25000",
             request_key: crypto.randomUUID(),
           },
@@ -283,20 +283,38 @@ test("guest submission → pending → verified mock → mountain → guest top-
       );
       expect(duplicate.status()).toBe(200);
       expect(await duplicate.json()).toMatchObject({
-        code: "PENDING_PAYMENT_EXISTS",
-        reference,
-        amount: 10000,
-        brand_name: name,
+        code: "BRAND_EXISTS",
+        brand: { id: brandId, name },
       });
+      const contribution = await outsider.request.post(
+        origin + "/api/payments",
+        {
+          headers: { origin },
+          data: {
+            brand_id: brandId,
+            amount: 25000,
+            request_key: crypto.randomUUID(),
+          },
+        },
+      );
+      expect(contribution.status()).toBe(200);
+      const ownPayment = await contribution.json();
+      expect(ownPayment.reference).not.toBe(reference);
       const recovered = await (
-        await outsider.request.get(`${origin}/api/payment/${reference}`)
+        await outsider.request.get(
+          origin + "/api/payment/" + ownPayment.reference,
+        )
       ).json();
       expect(recovered.can_manage_payment).toBe(true);
       expect(recovered.mock).toBe(true);
+      const original = await (
+        await outsider.request.get(origin + "/api/payment/" + reference)
+      ).json();
+      expect(original.can_manage_payment).toBe(false);
       expect(JSON.stringify(recovered)).not.toContain(email);
       expect(
         (await db.from("payments").select("id").eq("brand_id", brandId!)).data,
-      ).toHaveLength(1);
+      ).toHaveLength(2);
       expect(
         (
           await db
@@ -314,16 +332,6 @@ test("guest submission → pending → verified mock → mountain → guest top-
             .single()
         ).data,
       ).toEqual(category.data);
-      // A recovered session can settle the existing mock payment; the original
-      // page must observe the trusted state through its ordinary polling.
-      expect(
-        (
-          await outsider.request.post(`${origin}/api/payments/mock`, {
-            headers: { origin },
-            data: { reference },
-          })
-        ).ok(),
-      ).toBe(true);
     } finally {
       await outsider.close();
     }
@@ -381,7 +389,7 @@ test("guest submission → pending → verified mock → mountain → guest top-
       .getByLabel("Promotional Spend / Bid Amount (rupiah)")
       .fill("50000");
     await page.getByRole("checkbox").check();
-    await page.getByRole("button", { name: "BAYAR & MULAI MENDAKI" }).click();
+    await page.getByRole("button", { name: "BAYAR & LANJUT MENDAKI" }).click();
     await expect(page).toHaveURL(/\/payment\//);
     await page
       .getByRole("button", { name: "DEV: Simulasikan pembayaran berhasil" })

@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   upload: vi.fn(),
   snap: vi.fn(),
   transaction: vi.fn(),
+  lookup: vi.fn(),
 }));
 vi.mock("next/headers", () => ({
   cookies: async () => ({
@@ -25,6 +26,7 @@ vi.mock("midtrans-client", () => ({ default: { Snap: mocks.snap } }));
 
 import { POST as begin } from "../../src/app/api/guest/session/route";
 import { POST as submit } from "../../src/app/api/submissions/route";
+import { POST as contribute } from "../../src/app/api/payments/route";
 import { hashToken } from "../../src/lib/guest";
 
 const origin = "https://paling-atas.vercel.app";
@@ -83,7 +85,7 @@ beforeEach(() => {
     select: vi.fn(),
     eq: vi.fn(),
     update: vi.fn(),
-    maybeSingle: vi.fn(async () => ({ data: null, error: null })),
+    maybeSingle: mocks.lookup.mockResolvedValue({ data: null, error: null }),
     single: vi.fn(async () => ({ data: { amount: 10000 }, error: null })),
     then: (resolve: (value: unknown) => unknown) => resolve({ error: null }),
   };
@@ -109,6 +111,58 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("unauthenticated first payment with real guest guards and checkout orchestration", () => {
+  it.each([undefined, "another-payer@gmail.com"])(
+    "existing active brand goes directly to Midtrans from a new session with email %s",
+    async (contact_email) => {
+      await begin(request("/api/guest/session"));
+      mocks.lookup.mockResolvedValue({
+        data: { id, status: "active", normalized_domain: "existing.example" },
+        error: null,
+      });
+      const r = await contribute(
+        new Request(`${origin}/api/payments`, {
+          method: "POST",
+          headers: {
+            origin,
+            "x-forwarded-host": "paling-atas.vercel.app",
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            brand_id: id,
+            amount: 10000,
+            request_key: id,
+            contact_email,
+          }),
+        }),
+      );
+      expect(r.status).toBe(200);
+      expect((await r.json()).url).toBe(
+        "https://app.sandbox.midtrans.com/snap/v2/vtweb/unit-test",
+      );
+      expect(mocks.rpc).toHaveBeenCalledWith(
+        "create_guest_checkout",
+        expect.objectContaining({
+          p_brand: id,
+          p_email: contact_email || null,
+        }),
+      );
+      expect(mocks.transaction).toHaveBeenCalledOnce();
+      expect(mocks.auth).not.toHaveBeenCalled();
+    },
+  );
+  it("new brand goes directly to Midtrans without email", async () => {
+    await begin(request("/api/guest/session"));
+    const r = await submit(
+      request("/api/submissions", form({ contact_email: "" })),
+    );
+    expect(r.status).toBe(200);
+    expect((await r.json()).url).toContain("midtrans.com/snap");
+    expect(mocks.rpc).toHaveBeenCalledWith(
+      "create_guest_checkout",
+      expect.objectContaining({ p_email: null }),
+    );
+    expect(mocks.auth).not.toHaveBeenCalled();
+  });
   it("creates a guest session and first payment on the deployed origin, then reaches Midtrans", async () => {
     const session = await begin(request("/api/guest/session"));
     expect(session.status).toBe(200);

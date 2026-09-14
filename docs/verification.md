@@ -1,5 +1,37 @@
 # Verification record
 
+## Open guest contributions — 2026-09-14
+
+This revision supersedes the email/session ownership requirements recorded in
+the historical sections below. Paying is independent of owning a listing.
+Email is optional receipt metadata; no route looks up the original contact to
+authorize a contribution. A new browser may create its own payment for an
+eligible existing brand without gaining access to another payer's checkout.
+
+- 146 unit/API tests passed, including optional/different email, public brand
+  summary privacy, guest Midtrans transaction creation, protected-field
+  rejection, moderation and trusted webhook verification.
+- Full database integration passed with all nine migrations in a fresh local
+  test database. Coverage includes separate guest contributions, own-order reuse,
+  unpaid legacy recovery without email, no duplicate brand, unchanged profiles,
+  contacts and ownership, failed/expired orders, idempotent settlement, rankings,
+  and direct anonymous sensitive mutation denial.
+- Public Chromium suite: 14 passed. Mobile duplicate active/pending flows show
+  the original brand summary and navigate directly from the contribution CTA
+  to an intercepted hosted Midtrans URL. These are browser fixtures, not a real
+  provider transaction.
+- Connected Cloud Chromium suite: both tests passed separately, including
+  no-email legacy recovery, a different browser contributing to the same pending
+  brand, shared mock settlement, payment status polling, ranking and top-up.
+  Test listings were suspended afterward with financial records retained.
+- Migration `202609140001_open_brand_contributions.sql` applied to development
+  Cloud; verified TLS, all nine migration records, RLS, APIs and Storage passed.
+- Typecheck, lint and production build passed. Build used process-only Midtrans
+  configuration; `.env.local` remains on mock.
+
+Real Midtrans Sandbox payment and webhook acceptance still require a separate
+provider payment run. No real payment was submitted by these tests.
+
 ## Legacy lifecycle compatibility — 2026-09-13
 
 Read-only Cloud inspection found an Auth-first submission with status `submitted`,

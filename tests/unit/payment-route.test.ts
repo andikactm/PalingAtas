@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   verify: vi.fn(),
   providerQuery: vi.fn(),
   guard: vi.fn(),
+  recover: vi.fn(),
 }));
 vi.mock("@/lib/supabase", () => ({
   service: () => ({
@@ -32,6 +33,7 @@ vi.mock("@/lib/payments/provider", () => ({
 vi.mock("@/lib/payments/settle", () => ({ settlePayment: mocks.settle }));
 import { assertOrigin } from "../../src/lib/http";
 import { POST as create } from "../../src/app/api/payments/route";
+vi.mock("@/lib/payments/recovery", () => ({ recoverDomain: mocks.recover }));
 import { POST as webhook } from "../../src/app/api/payments/midtrans/webhook/route";
 const id = "10000000-0000-4000-8000-000000000001";
 const input = {
@@ -78,12 +80,34 @@ describe("guest checkout security", () => {
     );
     expect(mocks.create).not.toHaveBeenCalled();
   });
-  it.each(["pending_payment", "submitted", "rejected", "suspended"])(
+  it.each(["rejected", "suspended"])(
     "%s cannot receive public top-up",
     async (status) => {
       mocks.providerQuery.mockResolvedValue({ data: { id, status } });
       expect((await create(request(input))).status).toBe(403);
       expect(mocks.create).not.toHaveBeenCalled();
+    },
+  );
+  it.each(["pending_payment", "submitted", "approved"])(
+    "guest can contribute to %s without previous email",
+    async (status) => {
+      mocks.providerQuery.mockResolvedValue({
+        data: { id, status, normalized_domain: "legacy.example" },
+      });
+      mocks.recover.mockResolvedValue(
+        Response.json({ url: "https://app.sandbox.midtrans.com/snap/new" }),
+      );
+      const r = await create(request({ ...input, contact_email: undefined }));
+      expect(r.status).toBe(200);
+      expect((await r.json()).url).toContain("/snap/new");
+      expect(mocks.recover).toHaveBeenCalledWith(
+        "legacy.example",
+        "a".repeat(64),
+        null,
+        10000,
+        input.request_key,
+        expect.any(Request),
+      );
     },
   );
   it("rejects Rp9.999", async () => {

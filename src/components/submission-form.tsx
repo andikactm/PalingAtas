@@ -17,7 +17,7 @@ export type BidTarget = {
 };
 export function SubmissionForm({
   categories,
-  brand,
+  brand: initialBrand,
   targets = [],
   initialAmount = 10000,
   initialTarget = null,
@@ -26,11 +26,17 @@ export function SubmissionForm({
   brand?: Pick<
     Brand,
     "id" | "name" | "tagline" | "slug" | "category_id" | "logo_path"
-  >;
+  > & {
+    rank?: number | null;
+    total_spend?: number;
+    category_name?: string;
+    status?: string;
+  };
   targets?: BidTarget[];
   initialAmount?: number;
   initialTarget?: BidTarget | null;
 }) {
+  const [brand, setBrand] = useState(initialBrand);
   const [name, setName] = useState(brand?.name || ""),
     [tagline, setTagline] = useState(brand?.tagline || ""),
     [category, setCategory] = useState(brand?.category_id || ""),
@@ -39,13 +45,6 @@ export function SubmissionForm({
     [estimateError, setEstimateError] = useState(""),
     [logo, setLogo] = useState("");
   const [message, setMessage] = useState(""),
-    [duplicate, setDuplicate] = useState(""),
-    [existingName, setExistingName] = useState(""),
-    [resume, setResume] = useState<{
-      url: string;
-      name: string;
-      amount: number;
-    } | null>(null),
     [busy, setBusy] = useState(false),
     [ready, setReady] = useState(false),
     [target, setTarget] = useState<BidTarget | null>(initialTarget);
@@ -82,7 +81,9 @@ export function SubmissionForm({
         const params = new URLSearchParams({
           category,
           amount: String(amount),
-          ...(brand ? { brand: brand.id } : {}),
+          ...(brand && (!brand.status || brand.status === "active")
+            ? { brand: brand.id }
+            : {}),
         });
         const r = await fetch(`/api/placement?${params}`, {
           signal: controller.signal,
@@ -118,8 +119,6 @@ export function SubmissionForm({
     event.preventDefault();
     setBusy(true);
     setMessage("");
-    setDuplicate("");
-    setResume(null);
     requestKey.current ||= crypto.randomUUID();
     const form = new FormData(event.currentTarget);
     form.set("request_key", requestKey.current);
@@ -144,13 +143,15 @@ export function SubmissionForm({
         },
       );
       const data = await response.json();
-      if (data.code === "PENDING_PAYMENT_EXISTS") {
+      if (data.code === "BRAND_EXISTS") {
         setMessage(data.message);
-        setResume({
-          url: data.url,
-          name: data.brand_name,
-          amount: data.amount,
-        });
+        setBrand(data.brand);
+        setName(data.brand.name);
+        setTagline(data.brand.tagline);
+        setCategory(data.brand.category_id);
+        setLogo("");
+        setTarget(null);
+        requestKey.current = "";
       } else if (data.code === "TARGET_CHANGED") {
         setAmount(data.amount);
         setTarget((t) => (t ? { ...t, amount: data.amount } : null));
@@ -159,8 +160,6 @@ export function SubmissionForm({
         );
       } else if (!response.ok) {
         setMessage(data.error || "Checkout belum berhasil.");
-        setDuplicate(data.slug || "");
-        setExistingName(data.brand_name || "");
       } else {
         sessionStorage.setItem("pa_last_payment", data.url);
         window.location.assign(data.url);
@@ -180,6 +179,29 @@ export function SubmissionForm({
   return (
     <div className="placement-grid">
       <form onSubmit={submit} className="panel form-grid placement-form">
+        {brand && (
+          <div className="full" aria-label="Brand yang dipromosikan">
+            <p className="eyebrow">BRAND YANG DIPROMOSIKAN</p>
+            <h2>{brand.name}</h2>
+            <p>
+              {brand.rank
+                ? `#${brand.rank} Overall`
+                : "Belum masuk leaderboard"}{" "}
+              · {brand.category_name || categoryName}
+            </p>
+            <p>
+              Total promotional spend:{" "}
+              <strong>{currency(brand.total_spend || 0)}</strong>
+            </p>
+            <p className="muted">
+              Pembayaran hanya menambah promotional spend. Profil dan
+              kepemilikan brand tetap terlindungi.
+            </p>
+            {brand.status === "active" && (
+              <Link href={`/brand/${brand.slug}`}>Lihat profil brand</Link>
+            )}
+          </div>
+        )}
         {!brand && (
           <>
             <label className="field">
@@ -266,11 +288,11 @@ export function SubmissionForm({
           </>
         )}
         <label className="field full">
-          Email kontak
-          <input name="contact_email" type="email" maxLength={254} required />
+          Email kontak (opsional)
+          <input name="contact_email" type="email" maxLength={254} />
           <small>
-            Untuk bukti pembayaran dan komunikasi. Gmail, Outlook, dan Yahoo
-            boleh. Tanpa OTP sebelum pembayaran.
+            Untuk receipt pembayaran ini. Boleh kosong atau berbeda dari email
+            brand. Tanpa OTP.
           </small>
         </label>
         {!brand && (
@@ -360,30 +382,14 @@ export function SubmissionForm({
         {message && (
           <div className="message full" role="alert">
             {message}
-            {resume && (
-              <p>
-                <strong>{resume.name}</strong> · {currency(resume.amount)}
-                <br />
-                <Link className="button" href={resume.url}>
-                  LANJUTKAN PEMBAYARAN
-                </Link>
-              </p>
-            )}
-            {duplicate && (
-              <p>
-                <Link href={`/brand/${duplicate}`}>
-                  {existingName || "Lihat brand yang sudah ada"}
-                </Link>
-                <br />
-                <Link href={`/brand/${duplicate}/bid`}>
-                  LANJUT MENDAKI ↑
-                </Link> · <Link href="/claim">Kelola / Klaim Brand</Link>
-              </p>
-            )}
           </div>
         )}
         <button className="button full" disabled={busy || !ready}>
-          {busy ? "Menyiapkan pembayaran…" : "BAYAR & MULAI MENDAKI"}
+          {busy
+            ? "Menyiapkan pembayaran…"
+            : brand
+              ? "BAYAR & LANJUT MENDAKI"
+              : "BAYAR & MULAI MENDAKI"}
         </button>
       </form>
       <aside

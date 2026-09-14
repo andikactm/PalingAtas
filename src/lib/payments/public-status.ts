@@ -55,7 +55,10 @@ export async function publicPayment(reference: string) {
     },
     checkout_url: sameSession ? p.checkout_url : null,
     can_manage_payment: sameSession,
-    can_retry: sameSession && retryablePayment(p),
+    can_retry:
+      ["active", "pending_payment", "submitted", "approved"].includes(
+        b.status,
+      ) && retryablePayment(p),
     mock: sameSession && p.provider === "mock" && isMock(),
   };
 }

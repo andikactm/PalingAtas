@@ -80,6 +80,10 @@ export default async function Page({
           tagline: brand.tagline,
           category_id: brand.category_id,
           logo_path: brand.logo_path,
+          rank: brand.rank,
+          total_spend: brand.total_spend,
+          category_name: brand.category_name,
+          status: brand.status,
         }}
         targets={targets}
         initialAmount={amount.success ? amount.data : 10000}

@@ -56,32 +56,32 @@ beforeEach(() => {
     .mockResolvedValueOnce({ data: { contact_email: "legacy@gmail.com" } });
   mocks.recover.mockResolvedValue(Response.json({ url: "/payment/new" }));
 });
-it("retries an authorized Auth-first order using its private contact instead of a missing payer_email", async () => {
+it("creates a contribution for a legacy order without reading its original contact", async () => {
   expect((await POST(request(), params)).status).toBe(200);
   expect(mocks.recover).toHaveBeenCalledWith(
     "legacy.example",
     "a".repeat(64),
-    "legacy@gmail.com",
+    null,
     10000,
     id,
     expect.any(Request),
   );
   expect(mocks.create).not.toHaveBeenCalled();
+  expect(mocks.single).toHaveBeenCalledOnce();
 });
-it("does not read private contact or mutate lifecycle without payment access", async () => {
+it("allows a different browser to create a contribution without access to the original payment", async () => {
   mocks.access.mockResolvedValue(false);
-  expect((await POST(request(), params)).status).toBe(403);
-  expect(mocks.single).not.toHaveBeenCalled();
-  expect(mocks.recover).not.toHaveBeenCalled();
+  expect((await POST(request(), params)).status).toBe(200);
+  expect(mocks.single).toHaveBeenCalledOnce();
+  expect(mocks.recover).toHaveBeenCalledOnce();
+  expect(mocks.access).not.toHaveBeenCalled();
 });
 it.each(["suspended", "rejected"])(
   "blocks %s without attempting recovery",
   async (status) => {
-    mocks.single
-      .mockReset()
-      .mockResolvedValue({
-        data: { status, normalized_domain: "legacy.example" },
-      });
+    mocks.single.mockReset().mockResolvedValue({
+      data: { status, normalized_domain: "legacy.example" },
+    });
     expect((await POST(request(), params)).status).toBe(409);
     expect(mocks.single).toHaveBeenCalledOnce();
     expect(mocks.recover).not.toHaveBeenCalled();

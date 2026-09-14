@@ -68,48 +68,49 @@ export async function testRecoveryDatabase(q, category) {
     [`/payment/${f.reference}`, f.reference],
   );
   const stranger = randomBytes(32).toString("hex");
-  assert.deepEqual(
-    await recover(f, { session: stranger, contact: "wrong@gmail.com" }),
-    { action: "email_required" },
-  );
+  const original = (await q("select * from brands where id=$1", [f.brand_id]))
+    .rows[0];
+  const originalPayment = (
+    await q("select * from payments where public_reference=$1", [f.reference])
+  ).rows[0];
+  const resumed = await recover(f, { session: stranger, contact: null });
+  assert.equal(resumed.action, "created");
+  assert.notEqual(resumed.reference, f.reference);
+  assert.equal(resumed.amount, 25000);
+  assert.equal(await count("payments", f.brand_id), 2);
   assert.equal(
-    await count(
-      "guest_payment_access a join payments p on p.id=a.payment_id",
-      f.brand_id,
-    ),
-    0,
+    (await recover(f, { session: stranger, contact: null })).reference,
+    resumed.reference,
   );
-  const resumed = await recover(f, {
-    session: stranger,
-    contact: "RECOVERY@gmail.com",
-  });
-  assert.equal(resumed.action, "resume");
-  assert.equal(resumed.reference, f.reference);
-  assert.equal(resumed.amount, 10000);
-  assert.equal(await count("payments", f.brand_id), 1);
   assert.equal(
     (
       await q(
-        "select count(*) from guest_payment_access where session_hash=$1 and expires_at>now()",
+        "select count(*) from guest_payment_access where session_hash=$1",
         [stranger],
       )
     ).rows[0].count,
-    "1",
+    "0",
+  );
+  assert.deepEqual(
+    (await q("select * from brands where id=$1", [f.brand_id])).rows[0],
+    original,
+  );
+  assert.deepEqual(
+    (await q("select * from payments where public_reference=$1", [f.reference]))
+      .rows[0],
+    originalPayment,
   );
   assert.equal(
     (
-      await q("select count(*) from brand_members where brand_id=$1", [
+      await q("select contact_email from brand_private where brand_id=$1", [
         f.brand_id,
       ])
-    ).rows[0].count,
-    "0",
+    ).rows[0].contact_email,
+    email,
   );
-  assert.equal(
-    (await q("select name from brands where id=$1", [f.brand_id])).rows[0].name,
-    "Original recovery brand",
-  );
+  assert.equal(await count("brand_members", f.brand_id), 0);
   console.log(
-    "PASS duplicate pending resumes original amount/reference; contact-bound recovery grants payment access only",
+    "PASS different browser/no email contributes to pending brand; same-payer retry reuses order; profile and original checkout remain private",
   );
   for (const status of ["expired", "failed", "denied", "cancelled"]) {
     const old = await fixture();
@@ -223,17 +224,16 @@ export async function testRecoveryDatabase(q, category) {
     session: randomBytes(32).toString("hex"),
     contact: "other@gmail.com",
   });
-  assert.equal(active.action, "active");
-  assert.ok(active.slug);
-  assert.equal(active.reference, undefined);
-  assert.equal(await count("payments", f.brand_id), 1);
+  assert.equal(active.action, "created");
+  assert.notEqual(active.reference, f.reference);
+  assert.equal(await count("payments", f.brand_id), 3);
   assert.equal(
     (await q("select total_spend from brands where id=$1", [f.brand_id]))
       .rows[0].total_spend,
     "10000",
   );
   console.log(
-    "PASS active domain offers existing listing; paid ledger untouched",
+    "PASS active domain accepts a new contribution with different email/session; paid ledger untouched",
   );
   const archive = (b) =>
     q(

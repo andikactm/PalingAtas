@@ -19,14 +19,20 @@ export async function openCheckout(
   // Reuse the validated destination for redirects; never accept a client URL.
   const origin = assertOrigin(request);
   const db = service();
-  if (result.reused)
-    return { url: `/payment/${result.reference}`, reference: result.reference };
   const { data: p, error } = await db
     .from("payments")
-    .select("amount")
+    .select("amount,status,checkout_url")
     .eq("public_reference", result.reference)
     .single();
   if (error || !p) throw new Error("SERVICE_UNAVAILABLE");
+  if (result.reused)
+    return {
+      url:
+        ["created", "pending"].includes(p.status) && p.checkout_url
+          ? p.checkout_url
+          : `/payment/${result.reference}`,
+      reference: result.reference,
+    };
   try {
     const checkout = await provider().createPayment(
       result.order,
@@ -52,7 +58,7 @@ export async function createGuestOrder(
   data: Record<string, unknown>,
   brand: string | null,
   amount: number,
-  email: string,
+  email: string | null,
   session: string,
   requestKey: string,
 ) {
@@ -71,6 +77,8 @@ export async function createGuestOrder(
     p_email: email,
   });
   if (error) throw error;
+  if (result?.action === "unavailable" || result?.action === "missing")
+    throw new Error("BRAND_UNAVAILABLE");
   return result as {
     reference: string;
     order: string;

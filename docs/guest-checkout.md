@@ -2,7 +2,7 @@
 
 **Isi brand → pilih bid → bayar → langsung mulai mendaki.**
 
-`/submit` is public. The form includes logo, category, required contact email,
+`/submit` is public. The form includes logo, category, optional contact email,
 and an integer rupiah amount starting at Rp10.000. It does not create an Auth
 user or require an OTP. `/brand/[slug]/bid` lets another guest promote an active
 brand without changing its profile or acquiring membership.
@@ -14,10 +14,12 @@ with Sharp, and invokes `create_guest_checkout` through the server-only Supabase
 client. A transaction creates the `pending_payment` brand, private contact data,
 and payment. A request UUID and guest session hash make submission retries reuse
 the same order. A normalized domain remains unique, including pending listings;
-an active duplicate offers a top-up link. Pending duplicates never expose the
-original contact or allow overwriting the pending listing.
+an existing eligible listing returns its public summary (name, category, rank,
+and spend). The form switches to **BAYAR & LANJUT MENDAKI** and sends only payment
+fields to `/api/payments`. Replacement profile/logo data is ignored. No duplicate
+brand is created, and no original contact is exposed or overwritten.
 
-`POST /api/payments` handles guest top-ups. It only accepts brand ID, contact
+`POST /api/payments` handles guest contributions. It only accepts brand ID, optional contact
 email, amount, request key, optional target, and bot fields. It rejects profile,
 ownership, verification, payment-status, and spend-total overrides. Target
 prices are recalculated server-side; a changed price requires another click.
@@ -45,47 +47,47 @@ access. Production rejects mock.
 
 The status page polls trusted database state every five seconds while visible
 and pending. Its response contains no email, session hash, provider transaction
-ID, or claim token. Only an authorized payment session gets the hosted-checkout link,
-reconciliation control, and retry control. Retry is allowed for terminal
-failed/expired/cancelled/denied orders and creates a separate order without
-changing the brand. A provider timeout leaves the original order available for
-reconciliation; it never triggers blind creation of another charge.
+ID, or claim token. Only an authorized payment session gets that order's
+hosted-checkout link and reconciliation control. Any visitor may retry a terminal
+failed/expired/cancelled/denied order by creating their own contribution to its
+eligible brand. Retry never changes the profile or copies the original payer's
+email. A provider timeout leaves the original order available for reconciliation.
 
 `pa_guest` is a random HttpOnly, SameSite=Lax cookie lasting 30 days. It grants
-payment-session controls, not brand editing. A lost cookie does not hide public
-payment results. Re-submit the same normalized domain with the original contact
-email to recover a private pending checkout; email matching grants payment access
-only, never ownership. A different email from an unknown session reveals no
-payment reference or original contact. No OTP or SMTP is required.
+payment-session controls, not brand editing. A new browser receives a fresh cookie
+automatically and may immediately create its own payment for the same brand.
+No login, OTP, previous email, original browser, or ownership proof is required.
+Email is optional receipt metadata and is never compared to the listing contact.
 
-`recover_guest_checkout` locks the existing brand row. Active duplicates return
-the existing name/profile and **LANJUT MENDAKI**. Pending duplicates return the
-original payment reference, brand name and original amount with **LANJUTKAN
-PEMBAYARAN**. The submitted replacement profile/logo is ignored. Recovery access
-is stored in a private RLS table and expires after 30 days.
+Migration `202609140001_open_brand_contributions.sql` removes the previous
+contact/session ownership gate from contribution creation. `recover_guest_checkout`
+locks the existing brand row and reuses only the current payer's usable order
+matching session, amount, transaction email metadata and provider environment.
+Another visitor creates an independent order on the same brand, without access
+to a previous payer's checkout. Historical access grants remain private; new
+contributions do not create cross-session access grants or brand memberships.
 
-Migration `202609130002_legacy_checkout_recovery.sql` covers records retained
-from the Auth-first lifecycle. Unpaid, never-published `submitted` and `approved`
-listings transition to `pending_payment` only after the same payment-access
-check. A `draft` is eligible only if it has no creator or members. Existing
+The migration also preserves compatibility for records retained from the
+Auth-first lifecycle. Unpaid, never-published `submitted` and `approved`
+listings transition to `pending_payment` without contact matching.
+A `draft` is eligible only if it has no creator or members. Existing
 creators, members, private contacts, profiles and verification remain unchanged.
 The transition is audited and commits atomically with payment recovery. Suspended
 and rejected listings, owned drafts, prior paid/refunded events, paid timestamps,
 spend adjustments and nonzero spend cannot use this compatibility path. Active
 listings continue through ordinary guest top-up.
 
-Legacy Auth-first payments may have no `payer_email`. An authorized retry reads
-the existing private brand contact server-side; it does not accept a replacement
-email or expose that contact in the public payment response. Migration application
-does not bulk-convert old records or create payments for them. Recover through
-the submission form with the original contact email; no manual record cleanup
-is necessary for an eligible legacy submission.
+Legacy Auth-first payments may have no `payer_email`. A new contribution stores
+only the newly supplied receipt email, or null. Migration application does not
+bulk-convert old records or create payments for them. Recover through the
+submission form without email; no manual cleanup is necessary for an eligible
+legacy submission.
 
 Expired/failed/cancelled/denied payments create a fresh order on the same unpaid
 pending brand. A missing payment, or initialization without a saved checkout URL
-older than 15 minutes, can also recover. Concurrent recovery requests share one
-new order; repeated request keys retain their original order. Old payment rows
-remain intact. Existing pending Midtrans orders are checked with the authenticated
+older than 15 minutes, can also recover. Concurrent matching requests from the
+same payer share one new order; repeated request keys retain their original
+order. Old payment rows remain intact. Recovered pending Midtrans orders are checked with the authenticated
 status API, and terminal/paid responses use the shared settlement function before
 recovery is re-evaluated. A timeout or 404 never proves expiry: Midtrans can return
 404 before the visitor chooses a payment method ([Midtrans guidance](https://docs.midtrans.com/docs/snap-advanced-feature)).
@@ -147,10 +149,11 @@ widget to supply that token; leave it empty until needed.
 
 ## Ownership and email
 
-Receipt jobs are committed with settlement and delivered separately by the
+When a payer supplies an email, receipt jobs are committed with settlement and delivered separately by the
 existing notification worker. Missing Resend/SMTP leaves the receipt deferred;
 development logs only its kind and brand ID. Provider failures cannot reverse
-settlement. Admin/optional ownership still use Supabase Auth.
+settlement. A payment without email settles normally without a receipt job.
+Admin/optional ownership still use Supabase Auth.
 
 An initial guest receipt can contain an optional claim link. Its unpredictable
 256-bit token is HMAC-derived from the random server secret, random job ID, and

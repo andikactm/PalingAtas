@@ -77,10 +77,12 @@ export async function testGuestDatabase(q, admin, other, category) {
     "0",
   );
   await assert.rejects(() => create({ domain }), /duplicate key/);
-  await assert.rejects(
-    () => create({ brand: b.id, sessionHash: "b".repeat(64) }),
-    /FORBIDDEN/,
-  );
+  const guestContribution = await create({
+    brand: b.id,
+    sessionHash: "b".repeat(64),
+  });
+  assert.equal(guestContribution.brand_id, b.id);
+  assert.notEqual(guestContribution.reference, first.reference);
   console.log(
     "PASS guest Rp9.999 rejected, Rp10.000 pending/unverified/ownerless, duplicate domain protected",
   );

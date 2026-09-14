@@ -27,7 +27,9 @@ vi.mock("@/lib/payments/checkout", () => ({
   openCheckout: mocks.open,
 }));
 import { POST } from "../../src/app/api/submissions/route";
-vi.mock("@/lib/payments/recovery", () => ({ recoverDomain: mocks.recover }));
+vi.mock("@/lib/payments/brand-summary", () => ({
+  contributionSummary: mocks.recover,
+}));
 const id = "10000000-0000-4000-8000-000000000001";
 function request(extra: Record<string, string> = {}) {
   const form = new FormData();
@@ -88,49 +90,34 @@ describe("guest submission endpoint", () => {
     expect(mocks.upload).not.toHaveBeenCalled();
     expect(mocks.create).not.toHaveBeenCalled();
   });
-  it("active duplicate offers top-up without revealing contact", async () => {
-    mocks.query
-      .mockResolvedValueOnce({ data: null })
-      .mockResolvedValueOnce({ data: { id } });
-    mocks.recover.mockResolvedValue(
-      Response.json(
-        { error: "Brand ini sudah ada di PalingAtas.", slug: "guest-coffee" },
-        { status: 409 },
-      ),
-    );
-    const r = await POST(request());
-    expect(r.status).toBe(409);
-    expect(await r.json()).toEqual({
-      error: "Brand ini sudah ada di PalingAtas.",
-      slug: "guest-coffee",
-    });
-    expect(mocks.upload).not.toHaveBeenCalled();
-  });
-  it("recovers a duplicate pending domain without uploading or creating another brand", async () => {
-    mocks.query
-      .mockResolvedValueOnce({ data: null })
-      .mockResolvedValueOnce({ data: { id } });
-    mocks.recover.mockResolvedValue(
-      Response.json({
-        code: "PENDING_PAYMENT_EXISTS",
-        reference: id,
-        url: `/payment/${id}`,
-      }),
-    );
-    const r = await POST(request());
-    expect(r.status).toBe(200);
-    expect((await r.json()).reference).toBe(id);
-    expect(mocks.recover).toHaveBeenCalledWith(
-      "guest.example",
-      "a".repeat(64),
-      "owner@gmail.com",
-      10000,
-      id,
-      expect.any(Request),
-    );
-    expect(mocks.upload).not.toHaveBeenCalled();
-    expect(mocks.create).not.toHaveBeenCalled();
-  });
+  it.each(["active", "pending_payment", "submitted"])(
+    "%s duplicate shows the protected brand summary without creating another brand",
+    async (status) => {
+      mocks.query
+        .mockResolvedValueOnce({ data: null })
+        .mockResolvedValueOnce({ data: { id } });
+      const brand = {
+        id,
+        name: "Original brand",
+        slug: "guest-coffee",
+        status,
+        rank: status === "active" ? 5 : null,
+        total_spend: status === "active" ? 50000 : 0,
+        category_name: "Food & Beverage",
+      };
+      mocks.recover.mockResolvedValue({ blocked: false, brand });
+      const r = await POST(request({ contact_email: "" }));
+      expect(r.status).toBe(200);
+      expect(await r.json()).toEqual({
+        code: "BRAND_EXISTS",
+        message: "Brand ini sudah ada di PalingAtas.",
+        brand,
+      });
+      expect(mocks.recover).toHaveBeenCalledWith("guest.example");
+      expect(mocks.upload).not.toHaveBeenCalled();
+      expect(mocks.create).not.toHaveBeenCalled();
+    },
+  );
   it("returns a controlled error if duplicate recovery fails", async () => {
     mocks.query
       .mockResolvedValueOnce({ data: null })

@@ -20,10 +20,11 @@ Ranking menunjukkan promotional spend, bukan kualitas, popularitas, revenue, mar
 
 See [`docs/guest-checkout.md`](docs/guest-checkout.md) for the implemented lifecycle, security boundaries, optional ownership, and tests.
 
-Duplicate pending domains now resume their existing payment, or create a fresh
-order on the same unpaid brand after failure/expiry or abandoned initialization.
-A new browser can recover payment access with the original contact email, without
-OTP or profile-edit rights. The [sandbox archive guide](docs/guest-checkout.md#optional-sandbox-archive)
+Existing domains show the original brand summary and **BAYAR & LANJUT MENDAKI**.
+Any visitor can contribute without matching an email or using the original
+browser. Email is optional receipt metadata. Each visitor creates their own
+payment on the same brand; retries reuse that visitor's matching usable order.
+Paying never grants profile-edit rights or ownership. The [sandbox archive guide](docs/guest-checkout.md#optional-sandbox-archive)
 provides a dry-run-first operator tool that preserves the entire financial history.
 
 ## Local setup

@@ -25,7 +25,7 @@ describe("guest submission validation", () => {
   );
   it.each([
     { amount: "9999" },
-    { contact_email: "" },
+    { contact_email: "not-an-email" },
     { total_spend: 100000 },
     { status: "paid" },
     { verification_status: "verified" },
@@ -52,6 +52,15 @@ describe("guest submission validation", () => {
     );
     expect(safeWebsite("https://example.com./").domain).toBe("example.com");
   });
+  it.each([undefined, null, ""])(
+    "allows absent receipt email %s",
+    (contact_email) => {
+      expect(
+        guestSubmissionSchema.parse({ ...submission, contact_email })
+          .contact_email,
+      ).toBeNull();
+    },
+  );
   it("bounds actual streamed body without Content-Length", async () => {
     await expect(
       limitedBody(

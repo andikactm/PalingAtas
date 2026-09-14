@@ -50,6 +50,10 @@ export const submissionSchema = z.object({
 });
 export const guestSubmissionSchema = submissionSchema
   .extend({
+    contact_email: z
+      .union([z.email().max(254), z.literal("")])
+      .nullish()
+      .transform((v) => v || null),
     amount: z.coerce.number().int().min(10000).max(1000000000),
     request_key: z.uuid(),
     company_fax: z.literal("").optional(),
@@ -60,7 +64,10 @@ export const guestTopupSchema = z
   .object({
     brand_id: z.uuid(),
     amount: z.number().int().min(10000).max(1000000000),
-    contact_email: z.email().max(254),
+    contact_email: z
+      .union([z.email().max(254), z.literal("")])
+      .nullish()
+      .transform((v) => v || null),
     request_key: z.uuid(),
     scope: z.enum(["overall", "category"]).optional(),
     rank: z.number().int().min(1).max(1000000).optional(),

@@ -38,6 +38,10 @@ export function PaymentResult({ initial }: { initial: PublicPayment }) {
     setBusy(true);
     setMessage("");
     try {
+      if (kind === "retry") {
+        const session = await fetch("/api/guest/session", { method: "POST" });
+        if (!session.ok) throw new Error("CHECKOUT_UNAVAILABLE");
+      }
       retryKey.current ||= crypto.randomUUID();
       const r = await fetch(
         kind === "retry"

@@ -6,13 +6,7 @@ import { settlePayment } from "./settle";
 import { refreshUnchargedSnap } from "./refresh-snap";
 
 type Recovery = {
-  action:
-    | "active"
-    | "resume"
-    | "created"
-    | "email_required"
-    | "unavailable"
-    | "missing";
+  action: "resume" | "created" | "unavailable" | "missing";
   name?: string;
   slug?: string;
   reference: string;
@@ -26,7 +20,7 @@ type Recovery = {
 export async function recoverDomain(
   domain: string,
   session: string,
-  email: string,
+  email: string | null,
   amount: number,
   requestKey: string,
   request: Request,
@@ -77,35 +71,19 @@ export async function recoverDomain(
       )
     ) {
       await settlePayment(verified);
+      if (verified.status === "paid")
+        return Response.json({
+          url: `/payment/${result.reference}`,
+          reference: result.reference,
+        });
       result = await recover();
     }
   }
-  if (result.action === "active")
-    return Response.json(
-      {
-        error: "Brand ini sudah ada di PalingAtas.",
-        slug: result.slug,
-        brand_name: result.name,
-      },
-      { status: 409 },
-    );
-  if (result.action === "resume")
-    return Response.json({
-      code: "PENDING_PAYMENT_EXISTS",
-      message: "Brand ini sudah diajukan dan menunggu pembayaran.",
-      reference: result.reference,
-      url: `/payment/${result.reference}`,
-      brand_name: result.name,
-      amount: result.amount,
-    });
-  if (result.action === "created")
+  if (result.action === "created" || result.action === "resume")
     return Response.json(await openCheckout(result, request));
   return Response.json(
     {
-      error:
-        result.action === "email_required"
-          ? "Domain ini sudah diajukan. Gunakan email kontak pengajuan sebelumnya untuk melanjutkan pembayaran."
-          : "Listing ini tidak dapat menerima pembayaran saat ini.",
+      error: "Listing ini tidak dapat menerima pembayaran saat ini.",
     },
     { status: 409 },
   );

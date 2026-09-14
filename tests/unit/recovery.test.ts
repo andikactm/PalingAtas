@@ -46,6 +46,7 @@ beforeEach(() => {
   mocks.status.mockResolvedValue({ order: pending.order, status: "pending" });
   mocks.open.mockResolvedValue({
     url: "https://app.sandbox.midtrans.com/snap/new",
+    reference,
   });
 });
 describe("server-authoritative domain recovery", () => {
@@ -59,29 +60,18 @@ describe("server-authoritative domain recovery", () => {
     expect(mocks.status).not.toHaveBeenCalled();
     expect(mocks.open).not.toHaveBeenCalled();
   });
-  it("offers the active listing and top-up without creating a transaction", async () => {
+  it("opens an existing brand contribution directly without a previous-email check", async () => {
     mocks.rpc.mockResolvedValue({
-      data: { action: "active", slug: "coffee", name: "Original Coffee" },
+      data: { ...pending, action: "created", reused: false },
     });
-    const r = await recover();
-    expect(r.status).toBe(409);
-    expect(await r.json()).toEqual({
-      error: "Brand ini sudah ada di PalingAtas.",
-      slug: "coffee",
-      brand_name: "Original Coffee",
-    });
-    expect(mocks.open).not.toHaveBeenCalled();
+    expect((await (await recover()).json()).url).toContain("/snap/new");
+    expect(mocks.open).toHaveBeenCalledOnce();
   });
-  it("returns the original pending reference and amount, without contact information", async () => {
-    expect(await (await recover()).json()).toEqual({
-      code: "PENDING_PAYMENT_EXISTS",
-      message: "Brand ini sudah diajukan dan menunggu pembayaran.",
-      reference,
-      url: `/payment/${reference}`,
-      brand_name: "Original Coffee",
-      amount: 25000,
-    });
-    expect(mocks.open).not.toHaveBeenCalled();
+  it("resumes this payer's order directly at the hosted checkout", async () => {
+    const body = await (await recover()).json();
+    expect(body.url).toContain("/snap/new");
+    expect(Object.keys(body).sort()).toEqual(["reference", "url"]);
+    expect(mocks.open).toHaveBeenCalledWith(pending, expect.any(Request));
     expect(mocks.settle).not.toHaveBeenCalled();
   });
   it.each(["expired", "failed", "cancelled", "denied"])(
@@ -116,7 +106,10 @@ describe("server-authoritative domain recovery", () => {
     mocks.rpc.mockResolvedValueOnce({ data: pending }).mockResolvedValueOnce({
       data: { action: "active", slug: "coffee", name: "Original Coffee" },
     });
-    expect((await recover()).status).toBe(409);
+    expect(await (await recover()).json()).toEqual({
+      url: `/payment/${reference}`,
+      reference,
+    });
     expect(mocks.settle).toHaveBeenCalledOnce();
     expect(mocks.open).not.toHaveBeenCalled();
   });
@@ -124,7 +117,7 @@ describe("server-authoritative domain recovery", () => {
     mocks.status.mockRejectedValue(new Error("404 or timeout"));
     expect((await (await recover()).json()).reference).toBe(reference);
     expect(mocks.settle).not.toHaveBeenCalled();
-    expect(mocks.open).not.toHaveBeenCalled();
+    expect(mocks.open).toHaveBeenCalledWith(pending, expect.any(Request));
   });
   it("never settles a mismatched provider order", async () => {
     mocks.status.mockResolvedValue({
@@ -141,7 +134,7 @@ describe("server-authoritative domain recovery", () => {
       pending.order,
       expect.any(Request),
     );
-    expect(mocks.open).not.toHaveBeenCalled();
+    expect(mocks.open).toHaveBeenCalledWith(pending, expect.any(Request));
     expect(mocks.settle).not.toHaveBeenCalled();
   });
   it("opens a fresh order for a safely recovered stale submission", async () => {
@@ -158,14 +151,23 @@ describe("server-authoritative domain recovery", () => {
       }),
     );
   });
-  it("requires the previous contact email on an unrecognized guest session without disclosing it", async () => {
-    mocks.rpc.mockResolvedValue({ data: { action: "email_required" } });
-    const r = await recover();
-    expect(r.status).toBe(409);
-    const body = await r.json();
-    expect(Object.keys(body)).toEqual(["error"]);
-    expect(body.error).not.toContain("owner@gmail.com");
-    expect(mocks.open).not.toHaveBeenCalled();
+  it("allows no email from a new browser", async () => {
+    mocks.rpc.mockResolvedValue({
+      data: { ...pending, action: "created", reused: false },
+    });
+    const r = await recoverDomain(
+      "coffee.example",
+      "b".repeat(64),
+      null,
+      10000,
+      crypto.randomUUID(),
+      new Request("https://paling-atas.vercel.app/api/payments"),
+    );
+    expect(r.status).toBe(200);
+    expect(mocks.rpc).toHaveBeenCalledWith(
+      "recover_guest_checkout",
+      expect.objectContaining({ p_email: null, p_session: "b".repeat(64) }),
+    );
   });
 });
 describe("abandoned initialization retry", () => {

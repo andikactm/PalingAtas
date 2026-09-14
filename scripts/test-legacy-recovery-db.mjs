@@ -55,21 +55,7 @@ export async function testLegacyRecoveryDatabase(q, category) {
   // no payment and no financial adjustments. The old recovery returned 409.
   const submitted = await fixture();
   const original = await snapshot(submitted);
-  assert.equal(
-    (await recover(submitted, "wrong@gmail.com")).action,
-    "email_required",
-  );
-  assert.equal(
-    (await q("select status from brands where id=$1", [submitted.id])).rows[0]
-      .status,
-    "submitted",
-  );
-  assert.equal(
-    (await q("select count(*) from payments where brand_id=$1", [submitted.id]))
-      .rows[0].count,
-    "0",
-  );
-  const p = await recover(submitted);
+  const p = await recover(submitted, null);
   assert.equal(p.action, "created");
   assert.equal(p.brand_id, submitted.id);
   assert.equal(
@@ -115,13 +101,16 @@ export async function testLegacyRecoveryDatabase(q, category) {
     audit.map((x) => x.metadata),
     [{ previous_status: "submitted", new_status: "pending_payment" }],
   );
-  assert.equal((await recover(submitted)).reference, p.reference);
+  assert.equal((await recover(submitted, null)).reference, p.reference);
   await q("select settle_payment($1,$2,10000,'paid',$3)", [
     p.order,
     `tx-${p.order}`,
     `event-${p.order}`,
   ]);
-  assert.equal((await recover(submitted)).action, "active");
+  assert.equal(
+    (await recover(submitted, "new-contributor@gmail.com")).action,
+    "created",
+  );
   assert.equal(
     (
       await q("select count(*) from all_time_leaderboard where id=$1", [
@@ -131,7 +120,7 @@ export async function testLegacyRecoveryDatabase(q, category) {
     "1",
   );
   console.log(
-    "PASS exact legacy submitted/owned/no-payment case recovers after contact match; one brand, owner/profile intact, audited transition and normal activation",
+    "PASS exact legacy submitted/owned/no-payment case recovers without email; one brand, owner/profile intact, audited transition and normal activation",
   );
   // Approved Auth-first orders may have NULL payer_email/session/request_key.
   for (const status of [
@@ -151,9 +140,8 @@ export async function testLegacyRecoveryDatabase(q, category) {
       await q("select * from payments where provider_order_id=$1", [order])
     ).rows[0];
     const result = await recover(b);
-    assert.equal(result.action, status === "pending" ? "resume" : "created");
-    if (status === "pending")
-      assert.equal(result.reference, before.public_reference);
+    assert.equal(result.action, "created");
+    assert.notEqual(result.reference, before.public_reference);
     assert.equal(result.brand_id, b.id);
     assert.deepEqual(
       (await q("select * from payments where provider_order_id=$1", [order]))

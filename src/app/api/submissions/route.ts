@@ -3,7 +3,7 @@ import { guestSubmissionSchema, safeWebsite } from "@/lib/validation";
 import { uploadLogo } from "@/lib/logo";
 import { service } from "@/lib/supabase";
 import { createGuestOrder, openCheckout } from "@/lib/payments/checkout";
-import { recoverDomain } from "@/lib/payments/recovery";
+import { contributionSummary } from "@/lib/payments/brand-summary";
 export const runtime = "nodejs";
 export async function POST(request: Request) {
   try {
@@ -16,26 +16,37 @@ export async function POST(request: Request) {
     const db = service();
     const { data: existingOrder } = await db
       .from("payments")
-      .select("public_reference,guest_session_hash")
+      .select("public_reference,provider_order_id,guest_session_hash")
       .eq("request_key", data.request_key)
       .maybeSingle();
     if (existingOrder) {
       if (existingOrder.guest_session_hash !== session)
         throw new Error("FORBIDDEN");
-      return Response.json({
-        url: `/payment/${existingOrder.public_reference}`,
-      });
+      return Response.json(
+        await openCheckout(
+          {
+            reference: existingOrder.public_reference,
+            order: existingOrder.provider_order_id,
+            reused: true,
+          },
+          request,
+        ),
+      );
     }
     const website = safeWebsite(data.website);
-    const duplicate = () =>
-      recoverDomain(
-        website.domain,
-        session,
-        data.contact_email,
-        data.amount,
-        data.request_key,
-        request,
-      );
+    const duplicate = async () => {
+      const summary = await contributionSummary(website.domain);
+      if (!summary || summary.blocked)
+        return Response.json(
+          { error: "Listing ini tidak dapat menerima pembayaran saat ini." },
+          { status: 409 },
+        );
+      return Response.json({
+        code: "BRAND_EXISTS",
+        message: "Brand ini sudah ada di PalingAtas.",
+        brand: summary.brand,
+      });
+    };
     const { data: found } = await db
       .from("brands")
       .select("id")

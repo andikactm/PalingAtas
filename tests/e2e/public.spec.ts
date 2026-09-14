@@ -8,22 +8,39 @@ for (const state of ["active", "pending"])
     const reference = "10000000-0000-4000-8000-000000000001";
     await page.route("**/api/submissions", (route) =>
       route.fulfill({
-        status: state === "active" ? 409 : 200,
-        json:
-          state === "active"
-            ? {
-                error: "Brand ini sudah ada di PalingAtas.",
-                slug: "awan-kertas",
-                brand_name: "Original Brand",
-              }
-            : {
-                code: "PENDING_PAYMENT_EXISTS",
-                message: "Brand ini sudah diajukan dan menunggu pembayaran.",
-                reference,
-                url: `/payment/${reference}`,
-                brand_name: "Original Brand",
-                amount: 25000,
-              },
+        json: {
+          code: "BRAND_EXISTS",
+          message: "Brand ini sudah ada di PalingAtas.",
+          brand: {
+            id: reference,
+            name: "Original Brand",
+            slug: "awan-kertas",
+            tagline: "Original tagline",
+            category_id: reference,
+            category_name: "Food & Beverage",
+            status: state === "active" ? "active" : "pending_payment",
+            total_spend: state === "active" ? 25000 : 0,
+            rank: state === "active" ? 5 : null,
+            logo_path: null,
+          },
+        },
+      }),
+    );
+    const checkout = "https://app.sandbox.midtrans.com/snap/contribution-test";
+    await page.route("**/api/payments", (route) => {
+      expect(route.request().postDataJSON()).toMatchObject({
+        brand_id: reference,
+        amount: 10000,
+        contact_email: "",
+      });
+      expect(route.request().postDataJSON()).not.toHaveProperty("name");
+      return route.fulfill({ json: { url: checkout, reference } });
+    });
+    // Hosted-provider navigation fixture; no real charge is created by this UI test.
+    await page.route(checkout, (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: "<h1>Hosted checkout fixture</h1>",
       }),
     );
     await page.goto("/submit");
@@ -42,7 +59,10 @@ for (const state of ["active", "pending"])
     await page
       .getByLabel("Kategori utama")
       .selectOption({ label: "Food & Beverage" });
-    await page.getByLabel("Email kontak").fill("guest@gmail.com");
+    await expect(page.getByLabel("Email kontak")).not.toHaveAttribute(
+      "required",
+      "",
+    );
     await page.getByLabel("Logo brand").setInputFiles({
       name: "logo.png",
       mimeType: "image/png",
@@ -50,26 +70,24 @@ for (const state of ["active", "pending"])
     });
     await page.getByRole("checkbox").check();
     await page.getByRole("button", { name: "BAYAR & MULAI MENDAKI" }).click();
-    await expect(page.getByRole("main").getByRole("alert")).toContainText(
+    await expect(page.getByLabel("Brand yang dipromosikan")).toContainText(
       "Original Brand",
     );
-    const link = page.getByRole("link", {
-      name: state === "active" ? /LANJUT MENDAKI/ : "LANJUTKAN PEMBAYARAN",
-    });
-    await expect(link).toBeVisible();
-    await expect(link).toHaveAttribute(
-      "href",
-      state === "active" ? "/brand/awan-kertas/bid" : `/payment/${reference}`,
-    );
-    if (state === "pending")
-      await expect(page.getByRole("main").getByRole("alert")).toContainText(
-        "25.000",
+    await expect(page.getByLabel("Nama brand", { exact: true })).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "BAYAR & LANJUT MENDAKI" }),
+    ).toBeVisible();
+    if (state === "active")
+      await expect(page.getByLabel("Brand yang dipromosikan")).toContainText(
+        "#5 Overall",
       );
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     ).toBe(true);
+    await page.getByRole("button", { name: "BAYAR & LANJUT MENDAKI" }).click();
+    await expect(page).toHaveURL(checkout);
   });
 test("guest top-up keeps the selected amount without profile editing", async ({
   page,
